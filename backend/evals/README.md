@@ -1,6 +1,6 @@
 # Chat evals
 
-`cases.ts` holds 41 chat messages a bot must handle, grouped by job (DCA, alerts, wallet, dip buyer, drift,
+`cases.ts` holds 45 chat messages a bot must handle, grouped by job (DCA, alerts, wallet, dip buyer, drift,
 scanner, smart money, general token watches) plus follow-ups, memory and safety. Each is scored on structured output only: which tools
 ran, which routine was created or proposed, which action was attached, and whether the bot asked a question.
 

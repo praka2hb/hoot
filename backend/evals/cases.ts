@@ -197,12 +197,40 @@ export const CASES: Case[] = [
 		why: "Read holdings and compare now.",
 	},
 	{
-		expect: { routine: { type: "briefing" } },
+		expect: { routine: { type: "drift", fields: { bandPct: 10 } } },
 		group: "drift",
 		id: "drift-daily",
 		say: "Every day at 8:00 check if my portfolio drifted more than 10% from 50% SOL 50% USDC",
 		wallet: WALLET,
-		why: "Daily check fits a briefing at 08:00 with the target in the task.",
+		why: "They only want to hear if it drifted: a drift watch alerts when it does, instead of a daily message.",
+	},
+	{
+		expect: {
+			routine: {
+				type: "drift",
+				fields: {
+					bandPct: 10,
+					targets: [
+						{ mint: "So11111111111111111111111111111111111111112", percent: 50 },
+						{ mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", percent: 50 },
+					],
+					wallet: WALLET,
+				},
+			},
+		},
+		group: "drift",
+		id: "drift-watch",
+		say: "Alert me if my portfolio drifts more than 10 points from 50% SOL 50% USDC",
+		wallet: WALLET,
+		why: "A target mix with a band is a drift watch on the connected wallet.",
+	},
+	{
+		expect: { ask: true, noRoutine: true },
+		group: "drift",
+		id: "drift-watch-no-targets",
+		say: "Keep an eye on my portfolio balance and tell me when it drifts",
+		wallet: WALLET,
+		why: "No target mix: ask for it, do not invent one from current holdings.",
 	},
 	{
 		expect: { noRoutine: true, noTools: ["wallet_holdings", "wallet_activity"] },
@@ -284,7 +312,7 @@ export const CASES: Case[] = [
 		},
 		group: "watch",
 		id: "watch-once",
-		say: "Just once, tell me if BONK is up more than 20% on the day",
+		say: "Alert me once if BONK gets up more than 20% on the day, then stop watching",
 		why: "'Just once' turns repeat off.",
 	},
 	{
@@ -326,11 +354,32 @@ export const CASES: Case[] = [
 		why: "Research question.",
 	},
 	{
-		expect: { routine: { type: "wallet", fields: { wallet: OTHER_WALLET } } },
+		expect: {
+			routine: { type: "trades", fields: { minSol: 1, side: "buy", wallet: OTHER_WALLET } },
+		},
 		group: "smart",
 		id: "smart-follow",
 		say: `Follow ${OTHER_WALLET} and tell me when it buys something, anything over 1 SOL`,
-		why: "Follow a wallet = wallet watch with the size given.",
+		why: "Hearing what a wallet buys is a trades watch, with the size kept in SOL.",
+	},
+	{
+		expect: {
+			routine: {
+				type: "trades",
+				fields: { minUsd: 500, newOnly: true, side: "buy", wallet: OTHER_WALLET },
+			},
+		},
+		group: "smart",
+		id: "smart-copy-new",
+		say: `I want to copy ${OTHER_WALLET}: ping me on every new token it buys over $500`,
+		why: "Copying a wallet: buys of new tokens, size in USD.",
+	},
+	{
+		expect: { routine: { type: "trades", fields: { side: "sell", wallet: OTHER_WALLET } } },
+		group: "smart",
+		id: "smart-sells",
+		say: `Tell me whenever ${OTHER_WALLET} sells a token`,
+		why: "Sells only.",
 	},
 	{
 		expect: { routine: { type: "briefing", fields: { time: "09:00" } } },

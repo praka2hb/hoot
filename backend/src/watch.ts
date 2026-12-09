@@ -22,16 +22,50 @@ import { upstreamFor } from "./upstream.ts";
 type Watch = Extract<RoutineSpec, { type: "watch" }>;
 
 /** What the market data gave for one token. A metric is missing when the source had no value for it. */
-export type TokenMetrics = Partial<Record<Exclude<WatchMetric, "liquidity_change_since_start">, number>>;
+export type TokenMetrics = Partial<Record<Exclude<WatchMetric, "liquidity_change_since_start">, number>> & {
+	symbol?: string;
+};
 
-export interface WatchState {
-	/** Recorded on the first check, for metrics measured since the watch began. */
-	baseline?: { liquidity?: number; at: number };
-	/** The conditions held at the last check. */
+/** What the noise rules remember between checks. */
+export interface AlertState {
+	/** The condition held at the last check. */
 	active?: boolean;
 	lastFiredAt?: number;
 	day?: string;
 	firedToday?: number;
+}
+
+export interface WatchState extends AlertState {
+	/** Recorded on the first check, for metrics measured since the watch began. */
+	baseline?: { liquidity?: number; at: number };
+}
+
+/**
+ * The noise rules for a condition that holds or not: fire when it starts to hold, after the cooldown, within
+ * the daily cap. Holding counts as active even when the cooldown blocked an alert, so a level that keeps
+ * flickering across the line does not alert the moment the cooldown ends.
+ */
+export function gate<T extends AlertState>(
+	state: T,
+	holds: boolean,
+	cooldownMinutes: number,
+	perDay: number,
+	now: number,
+) {
+	const day = new Date(now).toISOString().slice(0, 10);
+	const firedToday = state.day === day ? (state.firedToday ?? 0) : 0;
+	const cooled = !state.lastFiredAt || now - state.lastFiredAt >= cooldownMinutes * 60_000;
+	const fire = holds && !state.active && cooled && firedToday < perDay;
+	return {
+		fire,
+		state: {
+			...state,
+			active: holds,
+			day,
+			firedToday: firedToday + (fire ? 1 : 0),
+			lastFiredAt: fire ? now : state.lastFiredAt,
+		},
+	};
 }
 
 export interface WatchResult {
@@ -76,23 +110,13 @@ export function evaluateWatch(
 			? values[index].value >= condition.value
 			: values[index].value <= condition.value,
 	);
-	const day = new Date(now).toISOString().slice(0, 10);
-	const firedToday = state.day === day ? (state.firedToday ?? 0) : 0;
-	const cooled = !state.lastFiredAt || now - state.lastFiredAt >= spec.cooldownMinutes * 60_000;
-	const fire = holds && !state.active && cooled && firedToday < LIMITS.watchAlertsPerDay;
+	const gated = gate(state, holds, spec.cooldownMinutes, LIMITS.watchAlertsPerDay, now);
+	const { fire } = gated;
 	const reading = values.map(({ metric, value }) => `${WATCH_METRICS[metric].label} ${formatMetric(metric, value)}`).join(", ");
 
 	return {
 		fire,
-		state: {
-			...state,
-			// Holding counts as active even when the cooldown blocked an alert, so a level that keeps flickering
-			// across the line does not alert the moment the cooldown ends.
-			active: holds,
-			day,
-			firedToday: firedToday + (fire ? 1 : 0),
-			lastFiredAt: fire ? now : state.lastFiredAt,
-		},
+		state: gated.state,
 		status: fire
 			? `Fired: ${reading}`
 			: holds
@@ -139,6 +163,7 @@ export async function loadTokenMetrics(
 			const buys = num(trades.buys) ?? 0;
 			const sells = num(trades.sells) ?? 0;
 			result.set(String(a.address), {
+				symbol: typeof a.symbol === "string" ? a.symbol.slice(0, 16) : undefined,
 				buy_share_1h: buys + sells >= 10 ? (buys / (buys + sells)) * 100 : undefined,
 				change_1h: num(change.h1),
 				change_24h: num(change.h24),

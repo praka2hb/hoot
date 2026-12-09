@@ -5,6 +5,7 @@ import { sanitizeIntent } from "../src/interpret.ts";
 import { sanitizeDesign } from "../src/design.ts";
 import { describeSpec, nextRunAt, sanitizeSpec, type Routine, type RoutineSpec } from "../src/routine-spec.ts";
 import { evaluateWatch } from "../src/watch.ts";
+import { evaluateDrift, parseTrades, pickTrades, rebalanceActions } from "../src/wallet-watch.ts";
 import { runTool, toolsFor, type AgentAction, type Handoff } from "../src/tools.ts";
 import { parseAgentRequest } from "../src/agent.ts";
 import { sanitizeSharedBot } from "../src/share.ts";
@@ -757,5 +758,131 @@ describe("token watches", () => {
 			title: "JUP: liquidity below $2.0M",
 		});
 		expect(parseAgentRequest({ features: ["watch"], message: "hi" })?.features).toEqual(["watch"]);
+	});
+});
+
+describe("wallet watches", () => {
+	const SOL = "So11111111111111111111111111111111111111112";
+	const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+	const BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+	const JUP = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
+	const WALLET = "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg";
+	// Shaped like Helius parsed-events output.
+	const swap = (signature: string, input: string, output: string, inAmount: number, outAmount: number) => ({
+		parsed: {
+			blockTime: 1_796_000_000,
+			summary: {
+				parsedData: {
+					actual_out_amount: String(outAmount),
+					in_amount: String(inAmount),
+					input_mint: input,
+					output_mint: output,
+				},
+				type: "swap",
+			},
+			tokenTransfers: [{ decimals: 5, mint: BONK }, { decimals: 6, mint: JUP }],
+			transactionStatus: "OK",
+		},
+		signature,
+	});
+
+	it("reads buys and sells, and skips token-for-token swaps and failures", () => {
+		const trades = parseTrades([
+			swap("a", SOL, BONK, 2_000_000_000, 100_000_000_000),
+			swap("b", JUP, USDC, 5_000_000, 3_000_000),
+			swap("c", BONK, JUP, 1, 1),
+			{ parsed: { summary: { type: "transfer" } }, signature: "d" },
+			{ ...swap("e", SOL, BONK, 1, 1), parsed: { ...swap("e", SOL, BONK, 1, 1).parsed, transactionStatus: "Failed" } },
+		]);
+		expect(trades).toEqual([
+			{ amount: 1_000_000, mint: BONK, quoteAmount: 2, quoteMint: SOL, side: "buy", signature: "a", time: 1_796_000_000 },
+			{ amount: 5, mint: JUP, quoteAmount: 3, quoteMint: USDC, side: "sell", signature: "b", time: 1_796_000_000 },
+		]);
+	});
+
+	it("alerts on new buys above the size, once per token", () => {
+		const spec = sanitizeSpec({ minSol: 1, side: "buy", type: "trades", wallet: WALLET }) as Extract<RoutineSpec, { type: "trades" }>;
+		expect(spec).toMatchObject({ minSol: 1, newOnly: true });
+		expect(describeSpec(spec)).toBe("Wallet vine…KPTg buys a new token ≥ 1 SOL");
+		const trades = parseTrades([
+			swap("c", SOL, JUP, 300_000_000, 1),
+			swap("b", SOL, BONK, 1_000_000_000, 1),
+			swap("a", SOL, BONK, 2_000_000_000, 1),
+		]);
+		const first = pickTrades(spec, trades, {}, 150, 0);
+		// a is the first BONK buy; b is the same token again; c is under 1 SOL.
+		expect(first.picked.map((t) => t.signature)).toEqual(["a"]);
+		expect(first.picked[0]).toMatchObject({ sol: 2, usd: 300 });
+		// Later, BONK again is not new.
+		expect(pickTrades(spec, parseTrades([swap("d", SOL, BONK, 5e9, 1)]), first.state, 150, 1).fire).toBe(false);
+		expect(sanitizeSpec({ side: "sell", type: "trades", wallet: WALLET })).toMatchObject({ minUsd: 100 });
+		// Models sometimes send amounts as text.
+		expect(sanitizeSpec({ minUsd: "$1,500", side: "buy", type: "trades", wallet: WALLET })).toMatchObject({
+			minUsd: 1500,
+		});
+	});
+
+	it("measures drift on the listed tokens only and proposes rebalancing swaps", () => {
+		const spec = sanitizeSpec({
+			bandPct: 10,
+			targets: [
+				{ mint: SOL, percent: 60, symbol: "SOL" },
+				{ mint: JUP, percent: 30, symbol: "JUP" },
+				{ mint: USDC, percent: 10, symbol: "USDC" },
+			],
+			type: "drift",
+			wallet: WALLET,
+		}) as Extract<RoutineSpec, { type: "drift" }>;
+		expect(describeSpec(spec)).toBe("Wallet vine…KPTg off 60% SOL / 30% JUP / 10% USDC by > 10 pts");
+		const onTarget = [
+			{ amount: 4, mint: SOL, valueUsd: 600 },
+			{ amount: 1500, mint: JUP, valueUsd: 300 },
+			{ amount: 100, mint: USDC, valueUsd: 100 },
+			{ amount: 1e9, mint: BONK, valueUsd: 5000 },
+		];
+		const calm = evaluateDrift(spec, onTarget, {}, 0);
+		expect(calm.fire).toBe(false);
+		expect(calm.total).toBe(1000);
+		// JUP doubles: 600 of 1300 is 46%, 16 points over.
+		const pumped = onTarget.map((h) => (h.mint === JUP ? { ...h, valueUsd: 600 } : h));
+		const drift = evaluateDrift(spec, pumped, calm.state, 60_000);
+		expect(drift.fire).toBe(true);
+		expect(evaluateDrift(spec, pumped, drift.state, 120_000).fire).toBe(false);
+		const actions = rebalanceActions(drift.rows, pumped, 150, spec.bandPct);
+		expect(actions[0]).toMatchObject({ mint: JUP, side: "sell", sellPct: 35 });
+		expect(sanitizeSpec({ ...spec, targets: spec.targets.slice(0, 2) })).toMatch(/add up to 90%/);
+	});
+
+	it("needs looked-up tokens for a mix, and resolves 'me'", async () => {
+		const run = {
+			actions: [] as AgentAction[],
+			allowed: toolsFor([], { routines: true, watch: true }),
+			ctx: {} as ExecutionContext,
+			memory: { add: [] as string[], remove: [] as string[] },
+			notes: [] as string[],
+			routines: { cancel: [] as string[], create: [] as Routine[], existing: [], propose: [] as Routine[] },
+			seenMints: new Set<string>(),
+			wallet: WALLET,
+		};
+		run.allowed.add("ask_user");
+		const mix = JSON.stringify({
+			targets: [
+				{ mint: "SOL", percent: 50, symbol: "SOL" },
+				{ mint: JUP, percent: 50, symbol: "JUP" },
+			],
+			wallet: "me",
+		});
+		expect(await runTool("watch_drift", mix, run)).toMatchObject({ ok: false });
+		run.seenMints.add(JUP);
+		expect(await runTool("watch_drift", mix, run)).toMatchObject({ ok: true });
+		expect(run.routines.create[0].spec).toMatchObject({ bandPct: 5, type: "drift", wallet: WALLET });
+		expect(
+			await runTool("watch_trades", JSON.stringify({ min_sol: 2, side: "buy", wallet: WALLET }), run),
+		).toMatchObject({ ok: true });
+		expect(toolsFor([], { routines: true }).has("watch_trades")).toBe(false);
+		// Asking now would throw away what was just set up.
+		expect(
+			await runTool("ask_user", JSON.stringify({ options: ["1 SOL", "5 SOL"], question: "How big?" }), run),
+		).toMatchObject({ ok: false });
 	});
 });

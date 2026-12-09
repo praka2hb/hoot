@@ -75,6 +75,17 @@ struct RoutineSpec: Codable {
   var `repeat`: Bool?
   var cooldownMinutes: Double?
   var explain: Bool?
+  // Wallet trades and drift watches, kept for the same reason.
+  var side: String?
+  var minUsd: Double?
+  var newOnly: Bool?
+  var targets: [DriftTarget]?
+  var bandPct: Double?
+}
+struct DriftTarget: Codable {
+  var mint: String
+  var symbol: String
+  var percent: Double
 }
 struct WatchCondition: Codable {
   var metric: String

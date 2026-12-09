@@ -63,6 +63,16 @@ export type RoutineSpec =
       cooldownMinutes: number
       explain: boolean
     }
+  /** Alerts when a wallet buys or sells a token, at least minUsd or minSol in size. */
+  | { type: 'trades'; wallet: string; side: 'buy' | 'sell' | 'both'; minUsd?: number; minSol?: number; newOnly: boolean }
+  /** Alerts when a wallet's mix of these tokens is more than bandPct points off target. */
+  | {
+      type: 'drift'
+      wallet: string
+      targets: { mint: string; symbol: string; percent: number }[]
+      bandPct: number
+      cooldownMinutes: number
+    }
 
 export interface BotRoutine {
   id: string

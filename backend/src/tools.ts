@@ -105,7 +105,7 @@ export function toolsFor(
 		...(options.ask ? ["ask_user"] : []),
 		...(options.routines ? ROUTINE_TOOLS : []),
 		// Only clients that can store a watch's conditions get it.
-		...(options.routines && options.watch ? ["watch_token"] : []),
+		...(options.routines && options.watch ? ["watch_token", "watch_trades", "watch_drift"] : []),
 		...(options.handoffs ? ["ask_teammate"] : []),
 		...chosen.flatMap((skill) => SKILLS[skill].tools),
 	]);
@@ -1188,6 +1188,16 @@ export const TOOLS: Tool[] = [
 				.filter((item, index, list) => list.indexOf(item) === index)
 				.slice(0, 4);
 			if (options.length < 2) throw new ToolError("Give at least two options to tap.");
+			// A question throws away what this answer set up, so once something is set up it is too late to ask.
+			if (
+				context.routines.create.length ||
+				context.routines.propose.length ||
+				context.actions.some((action) => action.type === "swap" || action.type === "send")
+			) {
+				throw new ToolError(
+					"You already set something up in this answer. Do not ask now: finish your answer and say what you set up.",
+				);
+			}
 			context.question = { options, text: question };
 			return { ok: true, note: "Asked. Stop here; the user's answer comes in their next message." };
 		},
@@ -1323,6 +1333,81 @@ export const TOOLS: Tool[] = [
 					symbol: args.symbol,
 					type: "watch",
 				},
+				context,
+			);
+		},
+		source: "Hoot",
+	},
+	{
+		description:
+			"Watch a wallet's swaps from the server and push an alert when it buys or sells a token, with the size, the token's liquidity and market cap, and a Swap button to follow it. Use this to follow or copy a wallet, or to hear what it buys. watch_wallet is for plain SOL transfers.",
+		name: "watch_trades",
+		parameters: object(
+			{
+				min_sol: number("Smallest trade to alert on, in SOL, if the user gave the size in SOL"),
+				min_usd: number("Smallest trade to alert on, in USD. Default 100"),
+				new_tokens_only: {
+					description:
+						"Only the first trade of each token since the watch began (default true). False to hear every trade",
+					type: "boolean",
+				},
+				side: { enum: ["buy", "sell", "both"], type: "string" },
+				wallet: str("Wallet address, or 'me'"),
+			},
+			["wallet", "side"],
+		),
+		run: (args, context) =>
+			addRoutine(
+				{
+					minSol: args.min_sol,
+					minUsd: args.min_usd,
+					newOnly: args.new_tokens_only,
+					side: args.side,
+					type: "trades",
+					wallet: address(args, "wallet", context),
+				},
+				context,
+			),
+		source: "Hoot",
+	},
+	{
+		description:
+			"Watch a wallet against a target mix and push an alert, with Swap buttons that rebalance, when any token is more than band_pct percentage points off its target. Only the listed tokens count toward the total. Targets must add up to 100.",
+		name: "watch_drift",
+		parameters: object(
+			{
+				band_pct: number(
+					"Percentage points off target before alerting: 5 means a 50% target alerts outside 45-55%. Default 5",
+				),
+				targets: {
+					description: "2 to 8 tokens with their target percent",
+					items: object(
+						{
+							mint: str("Token mint from a tool result, or 'SOL' or 'USDC'"),
+							percent: number("Target percent of the tracked value"),
+							symbol: str("Token symbol"),
+						},
+						["mint", "symbol", "percent"],
+					),
+					maxItems: 8,
+					minItems: 2,
+					type: "array",
+				},
+				wallet: str("Wallet address, or 'me'"),
+			},
+			["wallet", "targets"],
+		),
+		run(args, context) {
+			const targets = (Array.isArray(args.targets) ? args.targets : []).map((raw) => {
+				const target = (raw ?? {}) as Record<string, unknown>;
+				const named = String(target.mint ?? "").toUpperCase();
+				const mint = named === "SOL" ? SOL_MINT : named === "USDC" ? USDC_MINT : String(target.mint ?? "");
+				if (mint !== SOL_MINT && mint !== USDC_MINT && !context.seenMints.has(mint))
+					throw new ToolError(`Look ${String(target.symbol ?? "each token")} up first, so the mix uses the right mint.`);
+				return { mint, percent: target.percent, symbol: target.symbol };
+			});
+			return addRoutine(
+				{ bandPct: args.band_pct, targets, type: "drift", wallet: address(args, "wallet", context) },
 				context,
 			);
 		},

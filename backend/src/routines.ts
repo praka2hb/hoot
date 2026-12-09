@@ -24,6 +24,14 @@ import {
 } from "./routine-spec.ts";
 import { rpcUrl, secrets, upstreamFor, USER_AGENT } from "./upstream.ts";
 import { evaluateWatch, loadTokenMetrics, type TokenMetrics, type WatchState } from "./watch.ts";
+import {
+	evaluateDrift,
+	parseTrades,
+	pickTrades,
+	rebalanceActions,
+	type Holding,
+	type TradesState,
+} from "./wallet-watch.ts";
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 const ID = /^[A-Za-z0-9_-]{2,40}$/;
@@ -518,10 +526,11 @@ async function checkLaunches(
 	};
 }
 
-async function checkWallet(
-	spec: Extract<RoutineSpec, { type: "wallet" }>,
-	state: Record<string, unknown>,
-): Promise<Outcome> {
+/**
+ * A wallet's transactions since the last check: one Helius credit to list signatures, then ten to parse up to
+ * ten of them, only when there is something new. The first check only records where to start.
+ */
+async function readNewTransactions(wallet: string, state: Record<string, unknown>) {
 	const rpc = rpcUrl();
 	const key = secrets().HELIUS_API_KEY;
 	if (!rpc || !key) throw new Error("Wallet data is not configured on this backend.");
@@ -530,7 +539,7 @@ async function checkWallet(
 			id: 1,
 			jsonrpc: "2.0",
 			method: "getSignaturesForAddress",
-			params: [spec.wallet, { commitment: "confirmed", limit: 20 }],
+			params: [wallet, { commitment: "confirmed", limit: 20 }],
 		}),
 		headers: { "content-type": "application/json" },
 		method: "POST",
@@ -538,14 +547,12 @@ async function checkWallet(
 	const signatures = body.result ?? [];
 	const last = typeof state.last === "string" ? state.last : null;
 	const next = { last: signatures[0]?.signature ?? last };
-	if (!last) return { state: next, status: "Watching from now" };
+	if (!last) return { first: true, next, rows: [] as any[] };
 	const index = signatures.findIndex((item) => item.signature === last);
 	const fresh = (index === -1 ? signatures : signatures.slice(0, index))
 		.filter((item) => !item.err)
 		.slice(0, 10);
-	if (!fresh.length) return { state: next, status: "No new activity" };
-
-	// Ten Helius credits for up to ten transactions, only when the wallet did something.
+	if (!fresh.length) return { first: false, next, rows: [] as any[] };
 	const parsed = await fetchJson<{ signature: string; parsed?: any }[] | { data?: any[] }>(
 		`https://mainnet.helius-rpc.com/v1/parsed-events/transactions?api-key=${key}`,
 		{
@@ -558,6 +565,16 @@ async function checkWallet(
 		},
 	);
 	const rows = Array.isArray(parsed) ? parsed : (parsed.data ?? []);
+	return { first: false, next, rows };
+}
+
+async function checkWallet(
+	spec: Extract<RoutineSpec, { type: "wallet" }>,
+	state: Record<string, unknown>,
+): Promise<Outcome> {
+	const { first, next, rows } = await readNewTransactions(spec.wallet, state);
+	if (first) return { state: next, status: "Watching from now" };
+	if (!rows.length) return { state: next, status: "No new activity" };
 	const moves = rows
 		.map((row: any) => {
 			const tx = row.parsed ?? row;
@@ -582,7 +599,7 @@ async function checkWallet(
 	if (!moves.length)
 		return {
 			state: next,
-			status: `${fresh.length} small transaction${fresh.length === 1 ? "" : "s"}`,
+			status: `${rows.length} small transaction${rows.length === 1 ? "" : "s"}`,
 		};
 	const biggest = moves.reduce((a, b) => (Math.abs(b.sol) > Math.abs(a.sol) ? b : a));
 	return {
@@ -712,6 +729,174 @@ async function explainWatch(
 	return answer.status === 200 ? String(answer.body.reply ?? "").trim() : "";
 }
 
+function compact(value: number) {
+	if (value >= 1e9) return `${Number((value / 1e9).toPrecision(3))}B`;
+	if (value >= 1e6) return `${Number((value / 1e6).toPrecision(3))}M`;
+	if (value >= 1e3) return `${Number((value / 1e3).toPrecision(3))}k`;
+	return `${Number(value.toPrecision(3))}`;
+}
+
+/** Short dollar amounts for alerts: $0.12, $412, $2.16M. */
+function money(value: number) {
+	return value >= 1000 ? `$${compact(value)}` : usd(value);
+}
+
+/** SOL amounts that stay readable when tiny: 2.5, 0.0021. */
+function sol(value: number) {
+	return value >= 0.01 ? `${Number(value.toFixed(2))}` : `${Number(value.toPrecision(2))}`;
+}
+
+async function solPrice(shared: Shared) {
+	return (await shared.prices)?.[SOL_MINT]?.usdPrice;
+}
+
+async function checkTrades(
+	spec: Extract<RoutineSpec, { type: "trades" }>,
+	state: Record<string, unknown>,
+	shared: Shared,
+): Promise<Outcome> {
+	const { first, next, rows } = await readNewTransactions(spec.wallet, state);
+	if (first) return { state: { ...next, traded: [] }, status: "Watching from now" };
+	const trades = parseTrades(rows);
+	const result = pickTrades(spec, trades, state as TradesState, await solPrice(shared), Date.now());
+	const kept = { ...result.state, ...next };
+	if (!result.fire) {
+		return {
+			state: kept,
+			status: rows.length
+				? `${trades.length} trade${trades.length === 1 ? "" : "s"}, none to alert on`
+				: "No new activity",
+		};
+	}
+	// One extra market call, only when there is something to report: names and how risky each token looks.
+	const info = await loadTokenMetrics([...new Set(result.picked.map((t) => t.mint))], fetchJson).catch(
+		() => new Map<string, TokenMetrics>(),
+	);
+	const name = (mint: string) => info.get(mint)?.symbol || short(mint);
+	const top = result.picked.slice(-3).reverse();
+	const lines = top.map((trade) => {
+		const market = info.get(trade.mint);
+		const size =
+			trade.quoteMint === SOL_MINT
+				? `${sol(trade.quoteAmount)} SOL${trade.usd ? ` (${money(trade.usd)})` : ""}`
+				: money(trade.quoteAmount);
+		const context = [
+			market?.liquidity !== undefined ? `liquidity ${money(market.liquidity)}` : "",
+			market?.market_cap !== undefined ? `market cap ${money(market.market_cap)}` : "",
+		]
+			.filter(Boolean)
+			.join(", ");
+		return `${trade.side === "buy" ? "Bought" : "Sold"} ${trade.amount ? `${compact(trade.amount)} ` : ""}${name(trade.mint)} for ${size}.${context ? ` ${context[0].toUpperCase()}${context.slice(1)}.` : ""}`;
+	});
+	const first3 = top[0];
+	return {
+		delivery: {
+			actions: [
+				...top
+					.filter((trade, index, all) => all.findIndex((t) => t.mint === trade.mint) === index)
+					.map((trade) => ({ mint: trade.mint, symbol: name(trade.mint), type: "swap" })),
+				{ label: "Open in Solscan", type: "open", url: `https://solscan.io/account/${spec.wallet}` },
+			],
+			body: lines.join("\n"),
+			facts: [{ label: "Wallet", value: short(spec.wallet) }],
+			title:
+				top.length === 1
+					? `${short(spec.wallet)} ${first3.side === "buy" ? "bought" : "sold"} ${name(first3.mint)}`
+					: `${short(spec.wallet)} made ${result.picked.length} trades`,
+		},
+		state: kept,
+		status: `${result.picked.length} trade${result.picked.length === 1 ? "" : "s"} alerted`,
+	};
+}
+
+/** A wallet's holdings by mint, in USD, with SOL under its wrapped mint. */
+async function loadHoldings(wallet: string) {
+	const rpc = rpcUrl();
+	if (!rpc) throw new Error("Wallet data is not configured on this backend.");
+	const body = await fetchJson<{ result?: { items: any[]; nativeBalance?: any }; error?: unknown }>(
+		rpc,
+		{
+			body: JSON.stringify({
+				id: 1,
+				jsonrpc: "2.0",
+				method: "getAssetsByOwner",
+				params: {
+					displayOptions: { showFungible: true, showNativeBalance: true },
+					limit: 100,
+					ownerAddress: wallet,
+					page: 1,
+				},
+			}),
+			headers: { "content-type": "application/json" },
+			method: "POST",
+		},
+	);
+	if (!body.result) throw new Error("Holdings are unavailable right now.");
+	const holdings: (Holding & { priced: boolean })[] = body.result.items
+		.filter((item) => item.token_info?.balance > 0)
+		.map((item) => ({
+			amount: item.token_info.balance / 10 ** (item.token_info.decimals ?? 0),
+			mint: item.id,
+			priced: Number.isFinite(item.token_info.price_info?.total_price),
+			valueUsd: Number(item.token_info.price_info?.total_price) || 0,
+		}));
+	const native = body.result.nativeBalance;
+	if (native) {
+		holdings.push({
+			amount: (native.lamports ?? 0) / 1e9,
+			mint: SOL_MINT,
+			priced: Number.isFinite(native.total_price),
+			valueUsd: Number(native.total_price) || 0,
+		});
+	}
+	return { holdings, solUsd: Number(native?.price_per_sol) || undefined };
+}
+
+async function checkDrift(
+	spec: Extract<RoutineSpec, { type: "drift" }>,
+	state: Record<string, unknown>,
+	shared: Shared,
+): Promise<Outcome> {
+	const { holdings, solUsd: nativeSol } = await loadHoldings(spec.wallet);
+	// Helius prices only some tokens. Held targets without a price get one from the market data instead.
+	const unpriced = spec.targets
+		.map((t) => holdings.find((h) => h.mint === t.mint))
+		.filter((h): h is (typeof holdings)[number] => Boolean(h && !h.priced && h.amount > 0));
+	if (unpriced.length) {
+		const info = await loadTokenMetrics(unpriced.map((h) => h.mint), fetchJson).catch(
+			() => new Map<string, TokenMetrics>(),
+		);
+		for (const holding of unpriced) {
+			const price = info.get(holding.mint)?.price;
+			if (price === undefined) throw new Error(`No price for ${short(holding.mint)} right now.`);
+			holding.valueUsd = holding.amount * price;
+		}
+	}
+	const result = evaluateDrift(spec, holdings, state, Date.now());
+	if (!result.fire) return { state: { ...result.state }, status: result.status };
+	const solUsd = nativeSol ?? (await solPrice(shared));
+	const off = [...result.rows].sort((a, b) => Math.abs(b.offPct) - Math.abs(a.offPct));
+	return {
+		delivery: {
+			actions: rebalanceActions(result.rows, holdings, solUsd, spec.bandPct),
+			body: [
+				...off.map(
+					(row) =>
+						`${row.symbol}: ${Math.round(row.currentPct)}% (target ${row.targetPct}%). ${row.moveUsd >= 0 ? "Buy" : "Sell"} about ${money(Math.abs(row.moveUsd))}.`,
+				),
+				"The buttons below rebalance against SOL; you review and sign each one.",
+			].join("\n"),
+			facts: [
+				{ label: "Tracked value", value: money(result.total) },
+				{ label: "Band", value: `± ${spec.bandPct} pts` },
+			],
+			title: `Portfolio drifted: ${off[0].symbol} at ${Math.round(off[0].currentPct)}% vs ${off[0].targetPct}%`,
+		},
+		state: { ...result.state },
+		status: result.status,
+	};
+}
+
 async function runOne(row: RoutineRow, shared: Shared, ctx: ExecutionContext): Promise<Outcome> {
 	const spec = JSON.parse(row.spec) as RoutineSpec;
 	const state = JSON.parse(row.state || "{}") as Record<string, unknown>;
@@ -726,6 +911,10 @@ async function runOne(row: RoutineRow, shared: Shared, ctx: ExecutionContext): P
 			return runBriefing(row, spec, ctx);
 		case "watch":
 			return checkWatch(row, spec, state, shared, ctx);
+		case "trades":
+			return checkTrades(spec, state, shared);
+		case "drift":
+			return checkDrift(spec, state, shared);
 	}
 }
 
@@ -751,7 +940,18 @@ export async function runDueRoutines(ctx: ExecutionContext, now = Date.now()) {
 		.all<RoutineRow>();
 
 	const specs = due.map((row) => JSON.parse(row.spec) as RoutineSpec);
-	const mints = [...new Set(specs.flatMap((spec) => (spec.type === "price" ? [spec.mint] : [])))];
+	const mints = [
+		...new Set(
+			specs.flatMap((spec) =>
+				spec.type === "price"
+					? [spec.mint]
+					: // Trades paid in SOL, and rebalancing, need SOL's USD price.
+						spec.type === "trades" || spec.type === "drift"
+						? [SOL_MINT]
+						: [],
+			),
+		),
+	];
 	const shared: Shared = { explainsLeft: EXPLAINS_PER_RUN };
 	const watched = [...new Set(specs.flatMap((spec) => (spec.type === "watch" ? [spec.mint] : [])))];
 	if (watched.length) shared.tokens = loadTokenMetrics(watched, fetchJson);

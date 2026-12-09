@@ -57,7 +57,40 @@ export type RoutineSpec =
 			repeat: boolean;
 			cooldownMinutes: number;
 			explain: boolean;
+	  }
+	/**
+	 * A wallet's swaps: alerts when it buys or sells a token for at least a size, in USD or SOL. newOnly skips
+	 * tokens it already traded since the watch began, so a wallet that scales into one position alerts once.
+	 */
+	| {
+			type: "trades";
+			wallet: string;
+			side: "buy" | "sell" | "both";
+			minUsd?: number;
+			minSol?: number;
+			newOnly: boolean;
+	  }
+	/**
+	 * A target mix for a wallet. Only the listed tokens count toward the total, so dust and other positions do
+	 * not move it. Alerts when any token is more than bandPct percentage points off its target.
+	 */
+	| {
+			type: "drift";
+			wallet: string;
+			targets: DriftTarget[];
+			bandPct: number;
+			cooldownMinutes: number;
 	  };
+
+export interface DriftTarget {
+	mint: string;
+	symbol: string;
+	percent: number;
+}
+
+export const SOL_MINT = "So11111111111111111111111111111111111111112";
+export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+export const USDT_MINT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
 
 export interface Routine {
 	id: string;
@@ -74,13 +107,27 @@ export const LIMITS = {
 	/** A watch alerts at most this many times a day, whatever its cooldown. */
 	watchAlertsPerDay: 6,
 	watchConditions: 3,
+	/** Trade alerts a wallet watch sends a day. Each lists up to three trades. */
+	tradeAlertsPerDay: 10,
+	driftTargets: 8,
 };
 
 /** How often each kind is checked. Briefings follow their own schedule. */
-export const INTERVAL_SEC = { launches: 180, price: 60, wallet: 120, watch: 60 } as const;
+export const INTERVAL_SEC = {
+	drift: 900,
+	launches: 180,
+	price: 60,
+	trades: 120,
+	wallet: 120,
+	watch: 60,
+} as const;
 
+/** A number from a model's tool call, which sometimes arrives as "$500" or "1,000". */
 function num(value: unknown) {
-	const parsed = typeof value === "number" ? value : Number.parseFloat(String(value ?? ""));
+	const parsed =
+		typeof value === "number"
+			? value
+			: Number.parseFloat(String(value ?? "").replace(/[$,\s_]/g, ""));
 	return Number.isFinite(parsed) ? parsed : undefined;
 }
 
@@ -161,8 +208,53 @@ export function sanitizeSpec(raw: unknown): RoutineSpec | string {
 				type: "watch",
 			};
 		}
+		case "trades": {
+			const wallet = str(input.wallet, 44);
+			if (!ADDRESS.test(wallet)) return "wallet must be a Solana address.";
+			const side = input.side === "sell" || input.side === "both" ? input.side : "buy";
+			const minUsd = num(input.minUsd);
+			const minSol = num(input.minSol);
+			if (minUsd !== undefined && (minUsd < 0 || minUsd > 100_000_000)) return "minUsd is out of range.";
+			if (minSol !== undefined && (minSol < 0 || minSol > 1_000_000)) return "minSol is out of range.";
+			return {
+				// No size given means trades worth at least $100, so dust and spam do not alert.
+				...(minSol !== undefined ? { minSol } : { minUsd: minUsd ?? 100 }),
+				newOnly: input.newOnly !== false,
+				side,
+				type: "trades",
+				wallet,
+			};
+		}
+		case "drift": {
+			const wallet = str(input.wallet, 44);
+			if (!ADDRESS.test(wallet)) return "wallet must be a Solana address.";
+			const raw = Array.isArray(input.targets) ? input.targets : [];
+			if (raw.length < 2 || raw.length > LIMITS.driftTargets)
+				return `A target mix needs 2 to ${LIMITS.driftTargets} tokens.`;
+			const targets: DriftTarget[] = [];
+			for (const item of raw as Record<string, unknown>[]) {
+				const mint = str(item?.mint, 44);
+				if (!ADDRESS.test(mint)) return "Each target needs a token mint.";
+				if (targets.some((t) => t.mint === mint)) return "A token is listed twice.";
+				const percent = num(item.percent);
+				if (!percent || percent <= 0 || percent > 100) return "Each target percent is 0 to 100.";
+				const symbol = str(item.symbol, 16).replace(/[^\p{L}\p{N}$._-]/gu, "") || "token";
+				targets.push({ mint, percent, symbol });
+			}
+			const total = targets.reduce((sum, t) => sum + t.percent, 0);
+			if (Math.abs(total - 100) > 1) return `The targets add up to ${total}%, not 100%.`;
+			const bandPct = num(input.bandPct) ?? 5;
+			if (bandPct < 1 || bandPct > 50) return "bandPct is 1 to 50 percentage points.";
+			return {
+				bandPct,
+				cooldownMinutes: Math.min(10_080, Math.max(60, Math.round(num(input.cooldownMinutes) ?? 720))),
+				targets,
+				type: "drift",
+				wallet,
+			};
+		}
 		default:
-			return "type must be briefing, wallet, price, launches or watch.";
+			return "type must be briefing, wallet, price, launches, watch, trades or drift.";
 	}
 }
 
@@ -228,6 +320,13 @@ export function describeSpec(spec: RoutineSpec) {
 				.join(", ");
 		case "watch":
 			return `${spec.symbol}: ${describeConditions(spec.conditions)}${spec.repeat ? "" : " (once)"}`;
+		case "trades": {
+			const verb = spec.side === "both" ? "buys or sells" : `${spec.side}s`;
+			const size = spec.minSol !== undefined ? `${spec.minSol} SOL` : usd(spec.minUsd ?? 0);
+			return `Wallet ${short(spec.wallet)} ${verb}${spec.newOnly ? " a new token" : ""} ≥ ${size}`;
+		}
+		case "drift":
+			return `Wallet ${short(spec.wallet)} off ${spec.targets.map((t) => `${t.percent}% ${t.symbol}`).join(" / ")} by > ${spec.bandPct} pts`;
 	}
 }
 

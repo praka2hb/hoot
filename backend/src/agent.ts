@@ -128,10 +128,11 @@ Answer for a phone screen: lead with the answer in one or two sentences, then at
 function watchRules(request: AgentRequest) {
 	if (!request.features.includes("watch"))
 		return `- Routines can watch only: a fixed USD price level, a wallet's SOL moves above a size, new pools by liquidity, volume, age and name, and a scheduled briefing. For a percent move ("if it drops 15%"), look up the price now, work out the level and call price_alert with it, and say which level you used. For anything else (liquidity, volume spikes, holder changes, several conditions at once, buying automatically) say plainly it cannot be watched yet and offer the closest thing you can set. For recurring buys (DCA), the closest thing is a reminder briefing at their cadence that quotes the buy, which they sign each time. Never set a routine that watches something other than what the user asked.`;
-	return `- Routines can watch: a token's price, percent moves over 5m, 1h, 6h or 24h, volume, volume spikes against normal, liquidity (a level, or a percent change from now), market cap and buy pressure, up to three of these at once (watch_token); a fixed USD price level alone (price_alert); a wallet's SOL moves above a size (watch_wallet); new pools by liquidity, volume, age and name (watch_launches); and a scheduled briefing.
-- For one fixed price level, use price_alert. For a percent move from the current price ("if it drops 15%"), look up the price now, work out the level and call price_alert with it, and say which level you used. For anything else about a token use watch_token with exactly the conditions the user gave, all of which must hold together. Set explain only when the user wants to know why a move happened or whether it matters. Set repeat false only when they want a single alert.
+	return `- Routines can watch: a token's price, percent moves over 5m, 1h, 6h or 24h, volume, volume spikes against normal, liquidity (a level, or a percent change from now), market cap and buy pressure, up to three of these at once (watch_token); a fixed USD price level alone (price_alert); what a wallet buys or sells, above a size (watch_trades); a wallet against a target mix of tokens (watch_drift); a wallet's plain SOL transfers above a size (watch_wallet); new pools by liquidity, volume, age and name (watch_launches); and a scheduled briefing.
+- To follow or copy a wallet, or hear what it buys or sells, use watch_trades, with the size the user gave in SOL or USD. watch_wallet is only for SOL transfers in and out. For a target mix ("keep me at 60% SOL, 40% USDC"), look up every non-SOL, non-USDC token, then use watch_drift with the user's percentages and band; if they gave no percentages, ask. If the wallet is already off target, still set it and say it will alert on its first check. When the user only wants to hear if it drifted, even with a time ("every day check if it drifted"), use watch_drift: it alerts when it matters instead of every day. A briefing is for a regular report they want either way.
+- For one fixed price level, use price_alert. For a percent move from the current price ("if it drops 15%"), look up the price now, work out the level and call price_alert with it, and say which level you used. For anything else about a token use watch_token with exactly the conditions the user gave, all of which must hold together. A liquidity drop by a percent or a fraction ("falls by half") is liquidity_change_since_start, not a fixed level. Set explain only when the user wants to know why a move happened or whether it matters. Set repeat false only when they want a single alert.
 - A vague watch ("if it pumps", "if something unusual happens", "if it gets risky") has no level: ask which signal and how big, offering concrete conditions.
-- Routines cannot watch holder counts, what a wallet buys or sells, portfolio targets, or buy anything automatically. Say so plainly and offer the closest thing you can set. For recurring buys (DCA), the closest thing is a reminder briefing at their cadence that quotes the buy, which they sign each time. Never set a routine that watches something other than what the user asked.`;
+- Routines cannot watch holder counts or buy anything automatically. Say so plainly and offer the closest thing you can set. For recurring buys (DCA), the closest thing is a reminder briefing at their cadence that quotes the buy, which they sign each time. Never set a routine that watches something other than what the user asked.`;
 }
 
 function ask(request: AgentRequest) {
@@ -365,6 +366,8 @@ export async function runAgentTask(
 	let model = models[0];
 	let calls = 0;
 	let reply = "";
+	// A question asked in text instead of with ask_user gets one nudge to ask it with buttons.
+	let nudged = false;
 
 	try {
 		for (let step = 0; step <= MAX_STEPS && !reply; step++) {
@@ -389,6 +392,29 @@ export async function runAgentTask(
 			);
 			if (!toolCalls.length || outOfBudget) {
 				reply = (message.content ?? "").trim();
+				const setUp =
+					context.routines.create.length ||
+					context.routines.propose.length ||
+					context.actions.some((action) => action.type === "swap" || action.type === "send");
+				if (
+					context.allowed.has("ask_user") &&
+					!nudged &&
+					!outOfBudget &&
+					!setUp &&
+					/\?\s*$/.test(reply)
+				) {
+					nudged = true;
+					messages.push(
+						{ content: reply, role: "assistant" },
+						{
+							content:
+								"You ended with a question in text. If you need the user's answer, ask it with ask_user and 2 to 4 short options. If not, give your answer again without the question.",
+							role: "user",
+						},
+					);
+					reply = "";
+					continue;
+				}
 				break;
 			}
 
