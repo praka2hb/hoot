@@ -93,6 +93,12 @@ pnpm exec expo run:android
 
 `EXPO_PUBLIC_API_URL` in `.env` points at the backend. It is a public URL, not a secret.
 
+### Native iPhone app
+
+Open [Hoot.xcodeproj](apple/Hoot.xcodeproj) in Xcode 26 or later, select the **Hoot** scheme and an iPhone running iOS 26 or later, then press Run. Xcode resolves the pinned Swift-Sodium dependency for Phantom's encrypted wallet connection. The UI is written in SwiftUI, including the tab and navigation bars, owl avatars, bot editor, chat and transaction review screens.
+
+Choose **Look around first** to create bots without a wallet. On a physical iPhone, select a signing team in Xcode and install Phantom for wallet approval. Bots use the existing Hoot backend. The native client retrieves routine reports while active, including when reopened. Closed-app push delivery requires a native push integration.
+
 ### Backend
 
 ```bash

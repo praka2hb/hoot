@@ -1,0 +1,514 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 46;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		13B1209414BC971DA85B34D3 /* Sodium in Frameworks */ = {isa = PBXBuildFile; productRef = 3AFE45F3872F808FA4C43620 /* Sodium */; };
+		193C8218E500B5DE6CE9AC6E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 77044BE65A589D950C474D75 /* Assets.xcassets */; };
+		1AFFE4A27D37CED31197639E /* Chat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B3D3B55005C9923ABDA8E2C /* Chat.swift */; };
+		3E7DFB58E58CCFB04098887E /* Wallet.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7E2CAB42E1BAA214B6880F /* Wallet.swift */; };
+		415D6DD4A326C60BBF2779F7 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CB637A7FF10A4A5644B8D913 /* Foundation.framework */; };
+		44BFDD8A2234391D9713334B /* Routines.swift in Sources */ = {isa = PBXBuildFile; fileRef = 016E8FFED98CD7E8CFC8B039 /* Routines.swift */; };
+		4CBEBC47D50C074C77BBA383 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CB637A7FF10A4A5644B8D913 /* Foundation.framework */; };
+		57EFDB05699032A64875EDC3 /* Phantom.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAB685EADCFD068E2730C000 /* Phantom.swift */; };
+		69CC63E9AD33111A084EBB6C /* HootUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9432A04D3DBF63C8C6383529 /* HootUITests.swift */; };
+		A00A31AB5423DF40AFACAAAA /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7D711A5BBADC0987F2BF8F1 /* Settings.swift */; };
+		B0EC9C75D067BB358B6DB0E4 /* HootApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EADDAB7351431C2AE475BF5 /* HootApp.swift */; };
+		C9FF47646CCB08285824BCFD /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = C54E94954F3D2AAB580D08C2 /* Models.swift */; };
+		D5AC0311776C6BE1582B1A5B /* Bots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A22505D171DDABF501F8850 /* Bots.swift */; };
+		DA0847985E417D546D0543F3 /* Services.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AED37A95DB97B5EB2F88B6B /* Services.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		EB12212ED5612BACBB463E78 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 9D7630966B1200E90B35C1D1 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 40D979AFAEC66D44967D6EFF;
+			remoteInfo = Hoot;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		016E8FFED98CD7E8CFC8B039 /* Routines.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Routines.swift; sourceTree = "<group>"; };
+		0AED37A95DB97B5EB2F88B6B /* Services.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services.swift; sourceTree = "<group>"; };
+		2EADDAB7351431C2AE475BF5 /* HootApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HootApp.swift; sourceTree = "<group>"; };
+		34A108EEA5B50610FBDCD629 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		3A22505D171DDABF501F8850 /* Bots.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Bots.swift; sourceTree = "<group>"; };
+		3DDC9045353509C10D587147 /* Hoot.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Hoot.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		77044BE65A589D950C474D75 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		9432A04D3DBF63C8C6383529 /* HootUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HootUITests.swift; sourceTree = "<group>"; };
+		9B3D3B55005C9923ABDA8E2C /* Chat.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Chat.swift; sourceTree = "<group>"; };
+		C30496B7B7FC6A5AA3809D55 /* HootUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HootUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C54E94954F3D2AAB580D08C2 /* Models.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		CAB685EADCFD068E2730C000 /* Phantom.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Phantom.swift; sourceTree = "<group>"; };
+		CB637A7FF10A4A5644B8D913 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		E7D711A5BBADC0987F2BF8F1 /* Settings.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
+		EB7E2CAB42E1BAA214B6880F /* Wallet.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Wallet.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		30114BE039CC79968334234C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				415D6DD4A326C60BBF2779F7 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		77958F3482B406816AF3FA71 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4CBEBC47D50C074C77BBA383 /* Foundation.framework in Frameworks */,
+				13B1209414BC971DA85B34D3 /* Sodium in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1A4E8BFCBBBDFA4D5E5A252C = {
+			isa = PBXGroup;
+			children = (
+				5F3F1703737660E7C3FD591E /* Products */,
+				2795ACA171BFD1ECCC7BBC5A /* Frameworks */,
+				1AB542BB475EC1CE881268C3 /* Hoot */,
+				DC0E7C7BFF9EB5269D810E9E /* HootUITests */,
+			);
+			sourceTree = "<group>";
+		};
+		1AB542BB475EC1CE881268C3 /* Hoot */ = {
+			isa = PBXGroup;
+			children = (
+				3A22505D171DDABF501F8850 /* Bots.swift */,
+				9B3D3B55005C9923ABDA8E2C /* Chat.swift */,
+				2EADDAB7351431C2AE475BF5 /* HootApp.swift */,
+				C54E94954F3D2AAB580D08C2 /* Models.swift */,
+				CAB685EADCFD068E2730C000 /* Phantom.swift */,
+				016E8FFED98CD7E8CFC8B039 /* Routines.swift */,
+				0AED37A95DB97B5EB2F88B6B /* Services.swift */,
+				E7D711A5BBADC0987F2BF8F1 /* Settings.swift */,
+				EB7E2CAB42E1BAA214B6880F /* Wallet.swift */,
+				34A108EEA5B50610FBDCD629 /* Info.plist */,
+				77044BE65A589D950C474D75 /* Assets.xcassets */,
+			);
+			name = Hoot;
+			path = Hoot;
+			sourceTree = "<group>";
+		};
+		2795ACA171BFD1ECCC7BBC5A /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				DE7C33ED32DDF9F93F74C61E /* iOS */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		5F3F1703737660E7C3FD591E /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				3DDC9045353509C10D587147 /* Hoot.app */,
+				C30496B7B7FC6A5AA3809D55 /* HootUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		DC0E7C7BFF9EB5269D810E9E /* HootUITests */ = {
+			isa = PBXGroup;
+			children = (
+				9432A04D3DBF63C8C6383529 /* HootUITests.swift */,
+			);
+			name = HootUITests;
+			path = HootUITests;
+			sourceTree = "<group>";
+		};
+		DE7C33ED32DDF9F93F74C61E /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				CB637A7FF10A4A5644B8D913 /* Foundation.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		40D979AFAEC66D44967D6EFF /* Hoot */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A90D7281456A6B5A5B44A1B3 /* Build configuration list for PBXNativeTarget "Hoot" */;
+			buildPhases = (
+				C6383AFD98CA6B78FE0DF999 /* Sources */,
+				77958F3482B406816AF3FA71 /* Frameworks */,
+				F566A4C9D0DAE626C534C575 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Hoot;
+			packageProductDependencies = (
+				3AFE45F3872F808FA4C43620 /* Sodium */,
+			);
+			productName = Hoot;
+			productReference = 3DDC9045353509C10D587147 /* Hoot.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A73854456A7CB22542388E30 /* HootUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2591E461625B3B115960E1B4 /* Build configuration list for PBXNativeTarget "HootUITests" */;
+			buildPhases = (
+				421E8978A48F31DE04167103 /* Sources */,
+				30114BE039CC79968334234C /* Frameworks */,
+				81248D725C808F365023AE4C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				3B99B406C95CD15C26AF3487 /* PBXTargetDependency */,
+			);
+			name = HootUITests;
+			productName = HootUITests;
+			productReference = C30496B7B7FC6A5AA3809D55 /* HootUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		9D7630966B1200E90B35C1D1 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = AE30D5F8C251DD1D6089C6D7 /* Build configuration list for PBXProject "Hoot" */;
+			compatibilityVersion = "Xcode 3.2";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 1A4E8BFCBBBDFA4D5E5A252C;
+			minimizedProjectReferenceProxies = 0;
+			packageReferences = (
+				C1FFEB08FD4A24C7A36926CC /* XCRemoteSwiftPackageReference "swift-sodium" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 5F3F1703737660E7C3FD591E /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				40D979AFAEC66D44967D6EFF /* Hoot */,
+				A73854456A7CB22542388E30 /* HootUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		81248D725C808F365023AE4C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F566A4C9D0DAE626C534C575 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				193C8218E500B5DE6CE9AC6E /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		421E8978A48F31DE04167103 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				69CC63E9AD33111A084EBB6C /* HootUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C6383AFD98CA6B78FE0DF999 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D5AC0311776C6BE1582B1A5B /* Bots.swift in Sources */,
+				1AFFE4A27D37CED31197639E /* Chat.swift in Sources */,
+				B0EC9C75D067BB358B6DB0E4 /* HootApp.swift in Sources */,
+				C9FF47646CCB08285824BCFD /* Models.swift in Sources */,
+				57EFDB05699032A64875EDC3 /* Phantom.swift in Sources */,
+				44BFDD8A2234391D9713334B /* Routines.swift in Sources */,
+				DA0847985E417D546D0543F3 /* Services.swift in Sources */,
+				A00A31AB5423DF40AFACAAAA /* Settings.swift in Sources */,
+				3E7DFB58E58CCFB04098887E /* Wallet.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		3B99B406C95CD15C26AF3487 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = Hoot;
+			target = 40D979AFAEC66D44967D6EFF /* Hoot */;
+			targetProxy = EB12212ED5612BACBB463E78 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		1F8F5A7F92985BF7A0E476A8 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		408C2FAB083AF402C51A1E04 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Hoot/Info.plist;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.hoot.native;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		6995F18F717D2EDADCABAE65 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.hoot.native.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Hoot;
+			};
+			name = Debug;
+		};
+		8A56C3C2A7B88C892002ADE5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A3AB6E5C67C00F4DD0A656DC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.hoot.native.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Hoot;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		BED87F90FDD8C70D17929A33 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Hoot/Info.plist;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.hoot.native;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		2591E461625B3B115960E1B4 /* Build configuration list for PBXNativeTarget "HootUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A3AB6E5C67C00F4DD0A656DC /* Release */,
+				6995F18F717D2EDADCABAE65 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A90D7281456A6B5A5B44A1B3 /* Build configuration list for PBXNativeTarget "Hoot" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				408C2FAB083AF402C51A1E04 /* Release */,
+				BED87F90FDD8C70D17929A33 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AE30D5F8C251DD1D6089C6D7 /* Build configuration list for PBXProject "Hoot" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8A56C3C2A7B88C892002ADE5 /* Debug */,
+				1F8F5A7F92985BF7A0E476A8 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		C1FFEB08FD4A24C7A36926CC /* XCRemoteSwiftPackageReference "swift-sodium" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/jedisct1/swift-sodium.git";
+			requirement = {
+				kind = exactVersion;
+				version = 0.12.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		3AFE45F3872F808FA4C43620 /* Sodium */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C1FFEB08FD4A24C7A36926CC /* XCRemoteSwiftPackageReference "swift-sodium" */;
+			productName = Sodium;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 9D7630966B1200E90B35C1D1 /* Project object */;
+}
