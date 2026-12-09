@@ -1,6 +1,8 @@
-import { Button, type ButtonRootProps } from 'heroui-native/button'
 import { useToast } from 'heroui-native/toast'
 import type { PropsWithChildren } from 'react'
+
+import { Text } from '@/features/shell/ui/text'
+import { ShellUiPress } from '@/features/shell/ui/shell-ui-press'
 
 import { formatError } from '@/features/wallet/util/format-error'
 
@@ -42,7 +44,8 @@ export function WalletUiConnectButton({
   children = 'Connect Wallet',
   connect,
   size,
-}: PropsWithChildren<{ connect: () => Promise<unknown>; size?: ButtonRootProps['size'] }>) {
+  secondary = false,
+}: PropsWithChildren<{ connect: () => Promise<unknown>; secondary?: boolean; size?: 'lg' | 'md' | 'sm' }>) {
   const { toast } = useToast()
 
   async function handleConnect() {
@@ -71,8 +74,26 @@ export function WalletUiConnectButton({
   }
 
   return (
-    <Button size={size} onPress={() => void handleConnect()}>
-      {children}
-    </Button>
+    <ShellUiPress
+      accessibilityRole="button"
+      className={
+        secondary
+          ? 'items-center justify-center rounded-full border border-foreground px-4 py-2.5'
+          : size === 'sm'
+            ? 'rounded-full bg-accent px-5 py-2.5'
+            : size === 'lg'
+              ? 'items-center rounded-full bg-accent px-8 py-4'
+              : 'rounded-full bg-accent px-8 py-4'
+      }
+      onPress={() => void handleConnect()}
+    >
+      <Text
+        className={
+          secondary ? 'text-sm font-semibold text-foreground' : 'text-base font-semibold text-accent-foreground'
+        }
+      >
+        {children}
+      </Text>
+    </ShellUiPress>
   )
 }

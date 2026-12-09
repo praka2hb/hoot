@@ -35,7 +35,8 @@ interface StoredClusterState {
   clusters?: StoredCluster[]
 }
 
-const DEFAULT_CLUSTER_ID = 'solana:devnet' as SolanaClusterId
+// Hoot reads and trades mainnet, so that is where a fresh install starts.
+const DEFAULT_CLUSTER_ID = 'solana:mainnet' as SolanaClusterId
 
 export const DEFAULT_CLUSTERS = [
   {
@@ -56,7 +57,7 @@ export const DEFAULT_CLUSTERS = [
   {
     id: 'solana:mainnet' as SolanaClusterId,
     label: 'Mainnet',
-    url: '',
+    url: 'https://api.mainnet-beta.solana.com',
   },
 ] as const satisfies readonly Omit<AppCluster, 'isEnabled'>[]
 
@@ -137,7 +138,8 @@ function normalizeState(value: unknown) {
     const storedCluster = stored.clusters?.find((item) => item.id === cluster.id)
     return createAppCluster({
       ...cluster,
-      url: storedCluster?.url ?? cluster.url,
+      // An empty stored URL falls back to the default so mainnet is never left disabled.
+      url: storedCluster?.url || cluster.url,
     })
   })
   const fallbackCluster = findFallbackCluster(clusters, stored.clusterId)

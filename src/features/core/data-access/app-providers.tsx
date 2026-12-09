@@ -10,7 +10,7 @@ import { ClusterProvider, useAppCluster } from '@/features/cluster/data-access/c
 import { createClusterProps } from '@/features/cluster/data-access/create-cluster-props'
 import { ShellUiThemeStatusBar } from '@/features/shell/ui/shell-ui-theme-status-bar'
 
-const identity: AppIdentity = { name: 'Seeker Swarm', uri: 'seeker-swarm://seeker-swarm' }
+const identity: AppIdentity = { name: 'Hoot', uri: 'hoot://hoot' }
 const queryClient = new QueryClient()
 const clusterConfig = createClusterProps()
 
@@ -33,7 +33,7 @@ function AppWalletProviders({ children }: PropsWithChildren) {
 
   return (
     <MobileWalletProvider cluster={cluster} identity={identity}>
-      <View className="flex-1 bg-white dark:bg-black">
+      <View className="flex-1 bg-background">
         {children}
         <ShellUiThemeStatusBar />
       </View>

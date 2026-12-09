@@ -3,3 +3,26 @@
 
 @import 'heroui-native/styles';
 @source '../node_modules/heroui-native/lib';
+
+/* Monochrome, messenger-style palette: near-black on warm off-white, inverted in dark mode. */
+@layer theme {
+  :root {
+    @variant light {
+      --background: #f6f6f3;
+      --surface: #ffffff;
+      --default: #ededea;
+      --border: #e6e6e1;
+      --accent: #0a0a0a;
+      --accent-foreground: #fdfdfc;
+    }
+
+    @variant dark {
+      --background: #070707;
+      --surface: #131313;
+      --default: #1e1e1e;
+      --border: #222222;
+      --accent: #fafafa;
+      --accent-foreground: #0a0a0a;
+    }
+  }
+}

@@ -2,24 +2,25 @@
   "expo": {
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "backgroundColor": "#DADAD8",
+        "backgroundImage": "./assets/images/hoot/adaptive-background.png",
+        "foregroundImage": "./assets/images/hoot/adaptive.png",
+        "monochromeImage": "./assets/images/hoot/themed.png"
       },
       "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
-      "package": "com.anonymous.seeker_swarm",
+      "googleServicesFile": "./google-services.json",
+      "package": "com.prakash.hoot",
       "predictiveBackGestureEnabled": false
     },
     "experiments": {
       "reactCompiler": true,
       "typedRoutes": true
     },
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/images/hoot/icon.png",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/images/hoot/icon.png"
     },
-    "name": "Seeker Swarm",
+    "name": "Hoot",
     "orientation": "portrait",
     "plugins": [
       [
@@ -30,25 +31,81 @@
         }
       ],
       "expo-router",
+      "expo-notifications",
       [
         "expo-splash-screen",
         {
           "android": {
-            "image": "./assets/images/splash-icon.png",
-            "imageWidth": 76
+            "image": "./assets/images/hoot/splash.png",
+            "imageWidth": 104
           },
-          "backgroundColor": "#208AEF"
+          "backgroundColor": "#DADAD8",
+          "image": "./assets/images/hoot/splash.png",
+          "imageWidth": 104
         }
       ],
       "expo-status-bar",
-      "expo-font"
+      [
+        "expo-navigation-bar",
+        {
+          "enforceContrast": false
+        }
+      ],
+      [
+        "expo-font",
+        {
+          "android": {
+            "fonts": [
+              {
+                "fontFamily": "Urbanist",
+                "fontDefinitions": [
+                  {
+                    "path": "./node_modules/@expo-google-fonts/urbanist/400Regular/Urbanist_400Regular.ttf",
+                    "weight": 400
+                  },
+                  {
+                    "path": "./node_modules/@expo-google-fonts/urbanist/500Medium/Urbanist_500Medium.ttf",
+                    "weight": 500
+                  },
+                  {
+                    "path": "./node_modules/@expo-google-fonts/urbanist/600SemiBold/Urbanist_600SemiBold.ttf",
+                    "weight": 600
+                  },
+                  {
+                    "path": "./node_modules/@expo-google-fonts/urbanist/700Bold/Urbanist_700Bold.ttf",
+                    "weight": 700
+                  },
+                  {
+                    "path": "./node_modules/@expo-google-fonts/urbanist/800ExtraBold/Urbanist_800ExtraBold.ttf",
+                    "weight": 800
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
     ],
-    "scheme": "seeker-swarm",
-    "slug": "seeker-swarm",
+    "scheme": "hoot",
+    "slug": "hoot",
     "userInterfaceStyle": "automatic",
     "web": {
-      "favicon": "./assets/images/favicon.png",
+      "favicon": "./assets/images/hoot/favicon.png",
       "output": "static"
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "expo-navigation-bar": {
+        "enforceContrast": false
+      },
+      "eas": {
+        "projectId": "13ee45c6-df11-4688-99b6-2201a4a15704"
+      }
+    },
+    "owner": "praka2h"
   }
 }

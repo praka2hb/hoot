@@ -3,10 +3,10 @@ import { getExplorerUrl, useMobileWallet } from '@wallet-ui/react-native-kit'
 import type { Account } from '@wallet-ui/react-native-kit'
 import * as Linking from 'expo-linking'
 import { Button } from 'heroui-native/button'
-import { Card } from 'heroui-native/card'
 import { Chip } from 'heroui-native/chip'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
 
+import { Text } from '@/features/shell/ui/text'
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiPage } from '@/features/shell/ui/shell-ui-page'
@@ -110,7 +110,7 @@ export function WalletFeatureActivity() {
 
 function WalletFeatureActivityList({ account }: { account: Account }) {
   const { cluster } = useAppCluster()
-  const { tintColor } = useTheme()
+  const { glass, tintColor } = useTheme()
   const activity = useGetTransactionSignatures(account.address)
   const transactions = activity.data
   const groups = groupTransactionsByDate(transactions ?? [])
@@ -119,13 +119,13 @@ function WalletFeatureActivityList({ account }: { account: Account }) {
 
   return (
     <View className="gap-5">
-      <Card className="w-full gap-3 p-4">
-        <Card.Body className="gap-3">
+      <View className="w-full gap-3 p-4 rounded-[28px]" style={glass}>
+        <View className="gap-3">
           <View className="gap-1">
             <View className="flex-row items-center justify-between gap-3">
               <View className="flex-row items-center gap-2">
                 <Ionicons color={tintColor} name="time-outline" size={22} />
-                <Card.Title className="text-xl font-bold">Activity</Card.Title>
+                <Text className="flex-shrink text-lg font-semibold text-foreground">Activity</Text>
               </View>
               <Button
                 accessibilityLabel="Refresh activity"
@@ -138,15 +138,13 @@ function WalletFeatureActivityList({ account }: { account: Account }) {
                 <Ionicons color={tintColor} name={activity.isFetching ? 'sync-outline' : 'refresh-outline'} size={20} />
               </Button>
             </View>
-            <Card.Description className="leading-relaxed">
-              Latest confirmed transactions on {cluster.label}.
-            </Card.Description>
+            <Text className="text-sm leading-5 text-muted">Latest confirmed transactions on {cluster.label}.</Text>
           </View>
           {activity.isError ? (
             <WalletUiStatusAlert description={formatError(activity.error)} status="danger" title="Activity error" />
           ) : null}
-        </Card.Body>
-      </Card>
+        </View>
+      </View>
 
       {activity.isLoading ? (
         <Text className="text-sm text-neutral-600 dark:text-neutral-300">Loading activity...</Text>
@@ -164,8 +162,8 @@ function WalletFeatureActivityList({ account }: { account: Account }) {
               <Text className="text-sm font-semibold uppercase text-neutral-500 dark:text-neutral-400">
                 {group.title}
               </Text>
-              <Card className="w-full gap-3 p-4">
-                <Card.Body className="gap-4">
+              <View className="w-full gap-3 p-4 rounded-[28px]" style={glass}>
+                <View className="gap-4">
                   {group.transactions.map((transaction) => {
                     const explorerUrl = getExplorerUrl({
                       network: {
@@ -208,8 +206,8 @@ function WalletFeatureActivityList({ account }: { account: Account }) {
                       </View>
                     )
                   })}
-                </Card.Body>
-              </Card>
+                </View>
+              </View>
             </View>
           ))}
         </View>

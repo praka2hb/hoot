@@ -1,5 +1,5 @@
 {
-  "name": "seeker-swarm",
+  "name": "hoot",
   "scripts": {
     "android": "expo run:android",
     "android:build": "expo prebuild -p android",
@@ -15,7 +15,7 @@
     "start": "expo start",
     "web": "expo start --web"
   },
-  "displayName": "Seeker Swarm example",
+  "displayName": "Hoot example",
   "description": "A Solana mobile app template with Expo, React Native, Solana Kit, Mobile Wallet Adapter actions, and Uniwind.",
   "usecase": "Mobile",
   "keywords": [
@@ -31,6 +31,7 @@
   "main": "./index.js",
   "version": "0.0.0",
   "dependencies": {
+    "@expo-google-fonts/urbanist": "^0.4.2",
     "@expo/metro-runtime": "~58.0.15",
     "@expo/vector-icons": "^15.0.2",
     "@nanostores/react": "^1.1.0",
@@ -42,10 +43,13 @@
     "@tanstack/react-query": "^5.100.14",
     "@wallet-ui/react-native-kit": "^4.4.1",
     "expo": "~58.0.20",
+    "expo-blur": "~58.0.6",
     "expo-constants": "~58.0.13",
     "expo-dev-client": "~58.0.16",
     "expo-font": "~58.0.10",
     "expo-linking": "~58.0.14",
+    "expo-navigation-bar": "~58.0.4",
+    "expo-notifications": "~58.1.11",
     "expo-router": "~58.0.27",
     "expo-splash-screen": "~58.0.11",
     "expo-status-bar": "~58.0.4",

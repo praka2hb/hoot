@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+  <defs>
+    <path id="silhouette" d="M20.6 9.6Q21.4 6.3 23.5 9L39 28.4Q62.5 24.5 87 28.4L106.7 15.4Q109.5 13.5 110.2 17C113.1 28.6 116.4 44.5 115.4 62.7C114 94.2 96.8 114.8 67.1 120.2Q63.6 120.9 60.2 120C29.3 113.9 12.9 92.4 12.2 62.2Q11.5 38.9 20.6 9.6Z"/>
+    <clipPath id="inside"><use href="#silhouette"/></clipPath>
+    <linearGradient id="graphite" x1="0.15" y1="0" x2="0.82" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#484849"/><stop offset=".20" stop-color="#212122"/><stop offset=".58" stop-color="#0D0D0E"/>
+      <stop offset=".85" stop-color="#111112"/><stop offset="1" stop-color="#343435"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".55" y2="1">
+      <stop stop-color="#BDBDBD"/><stop offset=".27" stop-color="#646464"/><stop offset=".65" stop-color="#272727"/>
+      <stop offset="1" stop-color="#535353"/>
+    </linearGradient>
+    <linearGradient id="porcelain" x1=".25" y1="0" x2=".75" y2="1">
+      <stop stop-color="#FFFFFF"/><stop offset=".63" stop-color="#FAFAF9"/><stop offset="1" stop-color="#E5E5E3"/>
+    </linearGradient>
+    <filter id="soft-edge" x="-15%" y="-15%" width="130%" height="130%"><feGaussianBlur stdDeviation="1.7"/></filter>
+  </defs>
+  <use href="#silhouette" fill="url(#graphite)"/>
+  <g clip-path="url(#inside)" fill="none">
+    <use href="#silhouette" stroke="url(#edge)" stroke-width="4.4" filter="url(#soft-edge)"/>
+    <use href="#silhouette" stroke="url(#edge)" stroke-width="1.05"/>
+  </g>
+  <g fill="url(#porcelain)">
+    <circle cx="40.5" cy="56" r="18.2"/>
+    <circle cx="84.4" cy="58.3" r="21.3"/>
+    <path d="M56 73Q55.5 72 56.8 72H64.1Q65.3 72 64.9 73.3Q63.8 78.6 61.2 81.8Q60.6 82.6 60 81.7Q57.3 78 56 73Z"/>
+  </g>
+  <g id="pupils" fill="#101010">
+    <rect x="38.5" y="46.2" width="8.8" height="18.2" rx="4.4"/>
+    <rect x="81.4" y="46.7" width="10" height="21.2" rx="5"/>
+  </g>
+</svg>

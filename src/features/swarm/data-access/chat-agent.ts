@@ -1,0 +1,161 @@
+// Hands a task to the Hoot backend's agent: it picks data tools (CoinGecko, Jupiter, Helius, Centaur), reads
+// the results and answers. It can hand a question to another of the user's bots. The answer can carry a prepared
+// swap or SOL send, which only opens the app's review screen; nothing is signed without the user.
+
+import { getBackendHealth } from './coingecko'
+import {
+  type Bot,
+  type BotAction,
+  type BotAvatar,
+  type BotRoutine,
+  parseBotAction,
+  type PersonaId,
+  type SkillId,
+} from './swarm-types'
+
+const TIMEOUT_MS = 90_000
+
+export interface AgentAnswer {
+  reply: string
+  actions: BotAction[]
+  sources: string[]
+  /** Notes the bot chose to keep or drop about its user. */
+  memory: { add: string[]; remove: string[] }
+  /** Routines the bot set up or stopped. */
+  routines: { create: BotRoutine[]; cancel: string[] }
+  /** Questions the bot handed to other bots, with their answers. */
+  handoffs: { botId: string; name: string; question: string; answer: string }[]
+}
+
+export interface BotDesign {
+  name: string
+  label: string
+  persona: PersonaId
+  avatar: BotAvatar
+  role: string
+  skills: SkillId[]
+  starters: string[]
+  /** A background job to set up in chat, when the description asked for monitoring. */
+  watch: string | null
+}
+
+/** Asks the backend to design a bot from a plain description. */
+export async function designBot(apiUrl: string, description: string): Promise<BotDesign | { error: string }> {
+  try {
+    const response = await fetch(`${apiUrl}/agent/design`, {
+      body: JSON.stringify({ description }),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+      signal: AbortSignal.timeout(20_000),
+    })
+    const body = (await response.json().catch(() => null)) as { design?: BotDesign; error?: string } | null
+    if (!response.ok || !body?.design) {
+      return { error: body?.error ?? `Could not design that bot (${response.status}).` }
+    }
+    return body.design
+  } catch {
+    return { error: 'The designer did not answer. Check your connection and try again.' }
+  }
+}
+
+export interface AgentTurn {
+  from: 'user' | 'bot'
+  text: string
+}
+
+/** Returns the bot's answer, or an error message to show in the thread. Null when the backend has no agent. */
+export async function askAgent(
+  apiUrl: string,
+  bot: Bot,
+  message: string,
+  history: AgentTurn[],
+  wallet?: string,
+  teammates: Bot[] = [],
+): Promise<AgentAnswer | { error: string } | null> {
+  if ((await getBackendHealth(apiUrl)).agent !== 'on') {
+    return null
+  }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  try {
+    const response = await fetch(`${apiUrl}/agent/run`, {
+      body: JSON.stringify({
+        bot: {
+          // The job's targets (wallets, tokens) let the bot answer "what has the wallet done?" without asking.
+          mission:
+            bot.kind === 'unassigned'
+              ? ''
+              : [
+                  bot.mission,
+                  bot.config.targets.length ? `Watching: ${bot.config.targets.slice(0, 10).join(', ')}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' '),
+          name: bot.name,
+          notes: bot.notes ?? [],
+          persona: bot.persona,
+          role: bot.role ?? '',
+          skills: bot.skills ?? [],
+        },
+        history,
+        message,
+        routines: (bot.routines ?? []).map((routine) => ({ id: routine.id, title: routine.title })),
+        teammates: teammates.slice(0, 8).map((mate) => ({
+          id: mate.id,
+          name: mate.name,
+          notes: mate.notes ?? [],
+          persona: mate.persona,
+          role: mate.role || mate.label || '',
+          skills: mate.skills ?? [],
+        })),
+        tzOffsetMin: -new Date().getTimezoneOffset(),
+        wallet,
+      }),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+      signal: controller.signal,
+    })
+    const body = (await response.json().catch(() => null)) as
+      | (Partial<Omit<AgentAnswer, 'memory'>> & {
+          memory?: { add?: unknown; remove?: unknown }
+          routines?: { create?: unknown; cancel?: unknown }
+          handoffs?: unknown
+          error?: string
+          actions?: unknown[]
+        })
+      | null
+    if (!response.ok || !body?.reply) {
+      return { error: body?.error ?? `The bot could not finish that (${response.status}).` }
+    }
+    const actions = (body.actions ?? []).map(parseBotAction).filter((action): action is BotAction => Boolean(action))
+    const handoffs = (Array.isArray(body.handoffs) ? body.handoffs : []).filter(
+      (item): item is AgentAnswer['handoffs'][number] =>
+        typeof item?.botId === 'string' &&
+        typeof item?.name === 'string' &&
+        typeof item?.question === 'string' &&
+        typeof item?.answer === 'string' &&
+        item.answer.length > 0,
+    )
+    const strings = (value: unknown) =>
+      Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+    return {
+      actions,
+      handoffs,
+      memory: { add: strings(body.memory?.add), remove: strings(body.memory?.remove) },
+      routines: {
+        cancel: strings(body.routines?.cancel),
+        // The backend built and checked these; keep only well-formed ones.
+        create: (Array.isArray(body.routines?.create) ? body.routines.create : []).filter(
+          (item): item is BotRoutine =>
+            typeof item?.id === 'string' && typeof item?.title === 'string' && typeof item?.spec?.type === 'string',
+        ),
+      },
+      reply: body.reply,
+      sources: body.sources ?? [],
+    }
+  } catch {
+    return { error: 'The bot took too long to answer. Try a narrower question.' }
+  } finally {
+    clearTimeout(timer)
+  }
+}

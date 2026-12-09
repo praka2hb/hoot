@@ -1,5 +1,6 @@
 import type { SignInPayload } from '@wallet-ui/react-native-kit'
-import { Text, View } from 'react-native'
+import { View } from 'react-native'
+import { Text } from '@/features/shell/ui/text'
 
 export function WalletUiSignInPayload({ data, label }: { data: SignInPayload; label: string }) {
   return (

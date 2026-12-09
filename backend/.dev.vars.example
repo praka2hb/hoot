@@ -1,0 +1,10 @@
+# Copy to .dev.vars for local development. Never commit real values.
+# CoinGecko API key. Leave empty to use the keyless public endpoints.
+COINGECKO_API_KEY=
+# "pro" for paid plans including the hackathon Analyst key, "demo" for a free Demo key.
+COINGECKO_PLAN=pro
+# Optional private Solana mainnet RPC. Empty uses the public endpoint.
+# Only used when HELIUS_API_KEY is empty; with a Helius key the RPC is Helius mainnet.
+SOLANA_RPC_URL=
+# Optional OpenRouter key. With it, chat messages the app cannot read by rule are interpreted by a small model.
+OPENROUTER_API_KEY=

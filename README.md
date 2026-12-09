@@ -1,63 +1,135 @@
-# seeker-swarm
+# Hoot
 
-This is an [Expo](https://expo.dev) development-client app template for Solana Mobile wallets. It uses
-[@solana/kit](https://www.solanakit.com/) and [@wallet-ui/react-native-kit](https://wallet-ui.dev/) to connect to a
-mobile wallet, read account state, and run example wallet actions.
+A native Android app for Solana Seeker where you deploy a squad of bots that watch the long tail of Solana for you.
+Each bot has a name, a personality and one job. You talk to it in a chat thread, it reports back with what it found,
+and anything that moves money still goes through your wallet for approval.
 
-## Technologies
+Built for the Long Tail hackathon (CoinGecko × Superteam × Solana Mobile), Seeker Mobile Apps track, starting from the
+official [Solana Mobile Expo template](https://templates.solanamobile.com/templates).
 
-- [@solana/kit](https://www.solanakit.com/)
-- [@wallet-ui/react-native-kit](https://wallet-ui.dev/)
-- [Expo](https://expo.dev)
-- [HeroUI Native](https://heroui.com/docs/native)
-- [Uniwind](https://uniwind.dev/) (Tailwind CSS for React Native)
+Data provided by [CoinGecko](https://www.coingecko.com) · On-chain data by [GeckoTerminal](https://www.geckoterminal.com)
 
-## Included wallet flows
+## The bots
 
-- Connect and disconnect a mobile wallet.
-- Read the connected account balance and recent activity for the selected cluster.
-- Show the connected wallet's primary `.skr` domain and a "Seeker verified" badge when it holds a Seeker Genesis Token.
-- Sign a message with the connected account.
-- Sign a memo transaction.
-- Sign a Solana Sign-In payload.
-- Sign and submit a memo transaction after checking the connected account can pay the transaction fee.
+| Bot               | What it does                                                                                         |
+| ----------------- | ---------------------------------------------------------------------------------------------------- |
+| Long-Tail Scout   | Watches brand-new Solana pools and reports the ones that pass your liquidity, volume and age filters |
+| Rug Roaster       | Scores a token 0–100 for risk: mint and freeze authority, holder concentration, liquidity, age       |
+| Wallet Stalker    | Follows a wallet and reports its swaps and transfers                                                 |
+| Position Guardian | Watches the tokens in your connected wallet and alerts on moves past your threshold                  |
+| Basis Hunter      | Compares tokenized stock wrappers on Solana with their reference price and flags the gap             |
+| Custom Task Bot   | Any pool filter you describe in plain words ("cat coins under 30 minutes old with $50k volume")      |
 
-## Get started
+Ask any bot a question or give it a task in its chat ("is BONK safe?", "what is this wallet doing?", "who are the
+best traders lately and what are they in?"). The backend's agent picks from a catalog of read-only data tools
+(CoinGecko, Jupiter, Helius, Centaur), reads the results and answers; it can add a Swap button, which you review and
+sign in your wallet. See `backend/src/tools.ts` for the catalog and `backend/src/agent.ts` for the limits.
 
-1. Install dependencies.
+Create a bot by describing it ("a risk officer that checks any token I send for rug signs"). The backend designs it in
+one small model call: a name and look, a role (standing instructions you can edit), the skills it needs (token
+research, new launches, wallets, traders & sentiment, trading, tokenized stocks), starter questions and, when the
+description asks for monitoring, a background job to send as its first message. Each bot keeps a memory of what you
+tell it ("remember I never buy with mint authority on"), shown on its profile where any note can be deleted. A bot only
+sees the tools of its skills, which keeps it focused and its model calls cheaper.
 
-   ```bash
-   npm install
-   ```
+Bots can also keep working while the app is closed. Ask in chat ("every morning at 9 tell me what top traders are
+doing", "ping me if JUP drops below $0.15", "watch this wallet for moves over 2 SOL", "tell me about new cat coins with
+$20k liquidity") and the bot sets up a routine on the backend: a scheduled briefing, a wallet watch, a one-time price
+alert or a launch scout. A cron runs due routines every minute and sends the result as a push and into the bot's
+thread. Routines are listed on the bot's profile, where each can be paused or deleted. Limits keep costs flat: 5
+routines per bot, 10 per phone, briefings at most every 4 hours and 6 a day; only briefings call a model. The phone
+gets a private device key the first time it has a routine; no account is needed. See `backend/src/routines.ts`.
 
-2. Build and run the Android development client.
+Bots work as a team. A bot can hand a question to another of your bots ("ask Rug Referee if this is safe"); the
+teammate answers with its own role and skills, and its answer also lands in its own thread. Bots can prepare
+transactions but never sign them: a buy or sell with the amount you asked for ("sell half my JUP"), or a SOL send to
+an address you typed yourself (never one from data a tool returned). Each opens a review screen, and your wallet shows
+it again before you sign. Share any bot with a code or a `hoot://import/<code>` link: only its setup travels (name,
+look, role, skills, starters and routine settings, which arrive switched off), never its memory, chats or your wallet.
 
-   ```bash
-   npm run android
-   ```
+The built-in jobs below run while the app is open. Every report is template-driven from live data: no number or claim in a report
+comes from a language model. A small model (via OpenRouter, optional) is used for one thing only: reading a chat
+instruction that the built-in keyword rules could not, and turning it into one of the jobs and settings above. Its
+answer is validated by the backend, and the bot always replies with exactly what it understood.
 
-This template depends on native modules and `expo-dev-client`, so use a development build instead of Expo Go.
+## How CoinGecko API is used
 
-You can start developing by editing the files inside the `src` directory. Expo Router routes live in `src/app`, and
-feature code lives in `src/features`.
+Every report is built from CoinGecko data. The app never holds an API key: it calls the Hoot backend
+(`/backend`, a Cloudflare Worker), which adds the key, allowlists the endpoints below and caches answers at the edge.
 
-## Wallet and network notes
+| Endpoint                                                      | Used by                                                      |
+| ------------------------------------------------------------- | ------------------------------------------------------------ |
+| `GET /onchain/networks/solana/new_pools`                      | Scout and Custom bots: the stream of new pools               |
+| `GET /onchain/networks/solana/tokens/{address}` and `/info`   | Rug Roaster: liquidity, FDV, holders, authorities, GT score  |
+| `GET /onchain/simple/networks/solana/token_price/{addresses}` | Position Guardian: prices and 24h change for wallet holdings |
+| `GET /rwas/markets`, `GET /rwas/{id}`                         | Basis Hunter: tokenized stocks and their per-chain wrappers  |
 
-- Devnet and Testnet have default RPC URLs. Localhost and Mainnet are disabled until you add an RPC URL in
-  Settings > Cluster.
-- The `.skr` domain and Seeker Genesis Token lookups always read from mainnet through the public
-  `https://api.mainnet-beta.solana.com` RPC, whichever cluster is selected.
-- The app asks the selected mobile wallet to approve connection, message signing, sign-in, transaction signing, and
-  transaction submission requests.
-- The sign-and-send demo creates a Memo Program transaction with the text entered in the app. It checks the wallet
-  balance for the estimated fee before submitting.
+The backend also allowlists `pools/megafilter`, `tokens/{address}/top_holders`, `trending_pools` and pool trades for
+the Analyst plan.
 
-## Learn more
+Until a key is configured the backend reports `coingecko: "keyless"` on `/health`, and the app reads the same public,
+keyless endpoints directly (heavily rate limited). No key is ever bundled in the APK or committed to this repo.
 
-To learn more about developing your project with Expo, look at the following resources:
+## How Solana Mobile is used
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Solana documentation](https://solana.com/docs): Learn how to build on Solana.
-- [Solana Kit documentation](https://www.solanakit.com/): Learn how to use the JavaScript SDK for Solana.
-- [Uniwind documentation](https://uniwind.dev/): Learn how to style your app with Tailwind CSS.
-- [Wallet UI documentation](https://wallet-ui.dev/): Learn how to build wallet-enabled Solana apps on web and mobile.
+- Mobile Wallet Adapter via `@wallet-ui/react-native-kit`: connect, sign-in, sign message and sign-and-send, on the
+  Wallet tab.
+- In-app swaps: every token a bot reports has a Swap button. The app gets a Jupiter quote, builds the transaction and
+  hands it to the wallet with Mobile Wallet Adapter `signAndSendTransactions`; the user approves it in their wallet.
+- The connected wallet feeds the bots: Position Guardian reads its holdings, and "watch my wallet" in any chat resolves
+  to it.
+- `.skr` domain and Seeker Genesis Token badge from the template are shown for the connected account.
+- Native Android build with `expo-dev-client`; chain reads use `@solana/kit`-compatible JSON-RPC.
+
+## Setup
+
+Requirements: Node 22+, pnpm, Android SDK, a device or emulator with a Mobile Wallet Adapter wallet installed.
+
+```bash
+pnpm install
+cp .env.example .env
+pnpm exec expo run:android
+```
+
+`EXPO_PUBLIC_API_URL` in `.env` points at the backend. It is a public URL, not a secret.
+
+### Backend
+
+```bash
+cd backend
+pnpm install
+cp .dev.vars.example .dev.vars   # put your CoinGecko key here for local dev only
+pnpm exec cf dev
+pnpm exec cf deploy
+```
+
+Set the production key as a Worker secret (never in a file that is committed):
+
+```bash
+npx wrangler secret put COINGECKO_API_KEY --name seeker-swarm-backend
+```
+
+Optional secrets: `OPENROUTER_API_KEY` (turns on the chat interpreter and the agent; `HELIUS_API_KEY`, `JUP_API_KEY`
+and `CENTAUR_API_KEY` give the agent wallet, Jupiter and trader data; the models are set in
+`backend/cloudflare.config.ts`), `COINGECKO_PLAN` (`pro`, the default, or `demo`) and `SOLANA_RPC_URL` (any mainnet RPC, used only without a Helius
+key).
+
+The backend is sized for the Helius Developer plan (10M credits a month, 50 RPC requests a second, 10 a second for
+DAS and Parsed Events). With `HELIUS_API_KEY` set, Helius is also the Solana RPC, so rotating that one key updates
+everything. The app's read-only RPC calls go through `/rpc`, which caches answers at the edge (a confirmed
+transaction for a day, balances for seconds) and rate-limits below the plan's ceiling. Wallet activity uses Parsed
+Events at 10 credits a request rather than Enhanced Transactions at 100.
+
+## Project layout
+
+- `src/app` – expo-router screens (`(swarm)` bots, `wallet`, `settings`)
+- `src/features/swarm` – bot runners, chat interpreter, CoinGecko client, store and UI
+- `backend` – Cloudflare Worker proxy for CoinGecko and Solana RPC
+
+## Screenshots
+
+_To be added before submission._
+
+## License
+
+MIT

@@ -1,0 +1,519 @@
+import { SELF } from "cloudflare:test";
+import { describe, expect, it } from "vite-plus/test";
+
+import { sanitizeIntent } from "../src/interpret.ts";
+import { sanitizeDesign } from "../src/design.ts";
+import { nextRunAt, sanitizeSpec, type Routine } from "../src/routine-spec.ts";
+import { runTool, toolsFor, type AgentAction, type Handoff } from "../src/tools.ts";
+import { sanitizeSharedBot } from "../src/share.ts";
+
+it("reports its mode on /health", async () => {
+	const response = await SELF.fetch("https://example.com/health");
+	expect(response.status).toBe(200);
+	const body = (await response.json()) as { coingecko: string; ok: boolean };
+	expect(body.ok).toBe(true);
+	// "keyless" on a machine with no .dev.vars, "pro" or "demo" when a local key is present.
+	expect(["keyless", "demo", "pro"]).toContain(body.coingecko);
+});
+
+it("refuses CoinGecko endpoints that are not allowlisted", async () => {
+	const response = await SELF.fetch("https://example.com/cg/coins/markets?vs_currency=usd");
+	expect(response.status).toBe(404);
+});
+
+it("refuses onchain paths for other networks", async () => {
+	const response = await SELF.fetch("https://example.com/cg/onchain/networks/eth/new_pools");
+	expect(response.status).toBe(404);
+});
+
+it("refuses writes to the CoinGecko proxy", async () => {
+	const response = await SELF.fetch("https://example.com/cg/rwas/markets", { method: "POST" });
+	expect(response.status).toBe(405);
+});
+
+it("refuses RPC methods that could send a transaction", async () => {
+	const response = await SELF.fetch("https://example.com/rpc", {
+		body: JSON.stringify({ id: 1, jsonrpc: "2.0", method: "sendTransaction", params: [] }),
+		method: "POST",
+	});
+	expect(response.status).toBe(403);
+});
+
+it("refuses batched RPC requests", async () => {
+	const response = await SELF.fetch("https://example.com/rpc", {
+		body: JSON.stringify([{ id: 1, jsonrpc: "2.0", method: "getBalance", params: [] }]),
+		method: "POST",
+	});
+	expect(response.status).toBe(403);
+});
+
+const TOKEN = "ExponentPushToken[abcdefghijklmnopqrstuv]";
+
+function push(path: string, body: unknown) {
+	return SELF.fetch(`https://example.com${path}`, { body: JSON.stringify(body), method: "POST" });
+}
+
+it("refuses push tokens that are not Expo tokens", async () => {
+	expect((await push("/push/register", { token: "https://evil.example/hook" })).status).toBe(400);
+	expect((await push("/push/register", {})).status).toBe(400);
+});
+
+it("will not send a test alert to a device that never registered", async () => {
+	expect((await push("/push/test", { token: TOKEN })).status).toBe(404);
+});
+
+it("registers a device", async () => {
+	const response = await push("/push/register", { token: TOKEN });
+	expect(response.status).toBe(200);
+	expect(await response.json()).toEqual({ ok: true });
+});
+
+it("refuses reads on the push routes", async () => {
+	expect((await SELF.fetch("https://example.com/push/register")).status).toBe(405);
+});
+
+it("refuses reads on the language-model route", async () => {
+	expect((await SELF.fetch("https://example.com/ai/interpret")).status).toBe(405);
+});
+
+it("refuses language-model requests that are malformed or too long", async () => {
+	const response = await push("/ai/interpret", { kind: "scout", message: "x".repeat(400) });
+	// 400 with a key configured, 501 without one. Either way nothing is sent to the model.
+	expect([400, 501]).toContain(response.status);
+	expect([400, 501]).toContain(
+		(await push("/ai/interpret", { kind: "wizard", message: "hello there" })).status,
+	);
+});
+
+describe("sanitizeIntent", () => {
+	const base = {
+		action: "adjust",
+		intervalMin: null,
+		keyword: null,
+		kind: null,
+		maxAgeMin: null,
+		minLiquidityUsd: null,
+		minVolumeUsd: null,
+		persona: null,
+		requireCleanHolders: null,
+		threshold: null,
+	};
+
+	it("treats small talk and unknown actions as not understood", () => {
+		expect(sanitizeIntent({ ...base, action: "none" })).toBeNull();
+		expect(sanitizeIntent({ ...base, action: "send_all_funds" })).toBeNull();
+		expect(sanitizeIntent("pause")).toBeNull();
+	});
+
+	it("requires a known job when setting one", () => {
+		expect(sanitizeIntent({ ...base, action: "set_job", kind: "trader" })).toBeNull();
+		expect(sanitizeIntent({ ...base, action: "set_job", kind: "scout" })?.kind).toBe("scout");
+	});
+
+	it("clamps numbers and drops junk", () => {
+		const intent = sanitizeIntent({
+			...base,
+			intervalMin: 0.001,
+			keyword: "<script>cat</script>",
+			minVolumeUsd: -5,
+			persona: "pirate",
+			requireCleanHolders: "yes",
+			threshold: "25",
+			wallet: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+		});
+		expect(intent).toEqual({ ...base, intervalMin: 1, keyword: "scriptcatscript" });
+	});
+});
+
+it("refuses reads and empty tasks on the agent route", async () => {
+	expect((await SELF.fetch("https://example.com/agent/run")).status).toBe(405);
+	// 400 with a key configured, 501 without one. Either way no model is called.
+	expect([400, 501]).toContain((await push("/agent/run", { message: "" })).status);
+});
+
+describe("agent tools", () => {
+	const MINT = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
+	const context = () => ({
+		actions: [] as AgentAction[],
+		ctx: { passThroughOnException() {}, props: {}, waitUntil() {} } as unknown as ExecutionContext,
+		allowed: toolsFor([]),
+		memory: { add: [] as string[], remove: [] as string[] },
+		notes: ["Main wallet is the Seeker one", "Avoids tokens under $50k liquidity"],
+		routines: {
+			cancel: [] as string[],
+			create: [] as Routine[],
+			existing: [] as { id: string; title: string }[],
+		},
+		seenMints: new Set<string>(),
+	});
+
+	it("answers an unknown tool with an error instead of throwing", async () => {
+		expect(await runTool("send_sol", "{}", context())).toMatchObject({ ok: false });
+		expect(await runTool("token_overview", "not json", context())).toMatchObject({ ok: false });
+	});
+
+	it("rejects inputs that are not addresses before calling any data source", async () => {
+		const result = await runTool(
+			"wallet_holdings",
+			JSON.stringify({ wallet: "drop table" }),
+			context(),
+		);
+		expect(result).toMatchObject({
+			ok: false,
+			result: { error: "wallet must be a Solana address." },
+		});
+	});
+
+	it("only offers a Swap button for a token the bot actually looked up", async () => {
+		const run = context();
+		const args = JSON.stringify({ mint: MINT, symbol: "JUP" });
+		expect(await runTool("propose_swap", args, run)).toMatchObject({ ok: false });
+		expect(run.actions).toEqual([]);
+		run.seenMints.add(MINT);
+		expect(await runTool("propose_swap", args, run)).toMatchObject({ ok: true });
+		expect(run.actions).toEqual([{ mint: MINT, side: "buy", symbol: "JUP", type: "swap" }]);
+	});
+});
+
+it("never forwards a method that could move funds", async () => {
+	const response = await push("/rpc", {
+		id: 5,
+		jsonrpc: "2.0",
+		method: "sendTransaction",
+		params: [],
+	});
+	expect(response.status).toBe(403);
+	expect(await response.json()).toMatchObject({ id: 5 });
+});
+
+describe("bot skills and memory", () => {
+	const context = (skills: Parameters<typeof toolsFor>[0] = []) => ({
+		actions: [] as AgentAction[],
+		allowed: toolsFor(skills),
+		ctx: { passThroughOnException() {}, props: {}, waitUntil() {} } as unknown as ExecutionContext,
+		memory: { add: [] as string[], remove: [] as string[] },
+		notes: ["Avoids tokens under $50k liquidity"],
+		routines: {
+			cancel: [] as string[],
+			create: [] as Routine[],
+			existing: [] as { id: string; title: string }[],
+		},
+		seenMints: new Set<string>(),
+	});
+
+	it("keeps a bot to the tools of its skills", async () => {
+		const run = context(["traders"]);
+		expect(run.allowed.has("trader_calls")).toBe(true);
+		expect(run.allowed.has("remember")).toBe(true);
+		expect(await runTool("wallet_holdings", JSON.stringify({ wallet: "me" }), run)).toMatchObject({
+			ok: false,
+			result: { error: "No tool named wallet_holdings." },
+		});
+	});
+
+	it("remembers new notes once and forgets by a part of the text", async () => {
+		const run = context();
+		await runTool("remember", JSON.stringify({ note: "Holds JUP long term" }), run);
+		await runTool("remember", JSON.stringify({ note: "holds jup long term" }), run);
+		await runTool("remember", JSON.stringify({ note: "Avoids tokens under $50k liquidity" }), run);
+		expect(run.memory.add).toEqual(["Holds JUP long term"]);
+		expect(await runTool("forget", JSON.stringify({ note: "50k" }), run)).toMatchObject({
+			ok: true,
+		});
+		expect(run.memory.remove).toEqual(["Avoids tokens under $50k liquidity"]);
+		expect(
+			await runTool("forget", JSON.stringify({ note: "nothing like this" }), run),
+		).toMatchObject({ ok: false });
+	});
+
+	it("clamps a designed bot and restores masked addresses", () => {
+		const wallet = "GgGap6tiUKhD8XeUZaHpVB3rerb3zKWNouWQJHozDujt";
+		const design = sanitizeDesign(
+			{
+				color: "#123456",
+				label: "Tracks a whale",
+				name: "Whale Eye",
+				persona: "evil",
+				role: "Watch <address1> closely.",
+				shape: "star",
+				skills: ["wallets", "hacking", "wallets"],
+				starters: ["What did it buy?", "", "Is it up?", "Extra", "One too many"],
+				watch: "Watch wallet <address1> and alert at 5 SOL moves",
+			},
+			[wallet],
+		);
+		expect(design).toMatchObject({
+			avatar: { color: "#F97316", shape: "star" },
+			persona: "analytical",
+			role: `Watch ${wallet} closely.`,
+			skills: ["wallets"],
+			starters: ["What did it buy?", "Is it up?", "Extra"],
+			watch: `Watch wallet ${wallet} and alert at 5 SOL moves`,
+		});
+		expect(
+			sanitizeDesign({ name: "x", role: "y", watch: "Watch <address2>" }, [wallet])?.watch,
+		).toBeNull();
+		expect(sanitizeDesign({ name: "", role: "y" }, [])).toBeNull();
+	});
+});
+
+describe("routines", () => {
+	const WALLET = "GgGap6tiUKhD8XeUZaHpVB3rerb3zKWNouWQJHozDujt";
+	const JUP = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
+
+	it("checks routine specs and prefers every_hours over a stray time", () => {
+		expect(sanitizeSpec({ type: "briefing", task: "hi" })).toBeTypeOf("string");
+		expect(
+			sanitizeSpec({ type: "briefing", task: "Top trader moves on SOL", time: "9:05" }),
+		).toEqual({
+			task: "Top trader moves on SOL",
+			time: "09:05",
+			type: "briefing",
+		});
+		expect(
+			sanitizeSpec({ everyHours: 6, task: "Smart money summary", time: "10:58", type: "briefing" }),
+		).toEqual({
+			everyHours: 6,
+			task: "Smart money summary",
+			type: "briefing",
+		});
+		expect(
+			sanitizeSpec({ everyHours: 1, task: "Smart money summary", type: "briefing" }),
+		).toBeTypeOf("string");
+		expect(sanitizeSpec({ minSol: 2, type: "wallet", wallet: "nope" })).toBeTypeOf("string");
+		expect(sanitizeSpec({ direction: "sideways", mint: JUP, price: 1, type: "price" })).toBeTypeOf(
+			"string",
+		);
+		expect(sanitizeSpec({ type: "launches" })).toMatchObject({
+			maxAgeMinutes: 60,
+			type: "launches",
+		});
+	});
+
+	it("schedules a daily briefing at the user's local time", () => {
+		// 2026-12-09 05:00 UTC is 10:30 in UTC+5:30, so 08:30 local is tomorrow at 03:00 UTC.
+		const now = Date.UTC(2026, 11, 9, 5, 0);
+		expect(
+			new Date(
+				nextRunAt({ task: "x briefing", time: "08:30", type: "briefing" }, now, 330),
+			).toISOString(),
+		).toBe("2026-12-10T03:00:00.000Z");
+		expect(nextRunAt({ minSol: 1, type: "wallet", wallet: WALLET }, now, 0)).toBe(now + 120_000);
+	});
+
+	it("creates routines only from chat, with the user's numbers, and a price alert only for a looked-up token", async () => {
+		const run = {
+			actions: [] as AgentAction[],
+			allowed: toolsFor([], { routines: true }),
+			ctx: {
+				passThroughOnException() {},
+				props: {},
+				waitUntil() {},
+			} as unknown as ExecutionContext,
+			memory: { add: [] as string[], remove: [] as string[] },
+			notes: [] as string[],
+			routines: {
+				cancel: [] as string[],
+				create: [] as Routine[],
+				existing: [{ id: "old1", title: "Old" }],
+			},
+			seenMints: new Set<string>(),
+		};
+		expect(toolsFor([]).has("watch_wallet")).toBe(false);
+		await runTool("watch_wallet", JSON.stringify({ min_sol: 2, wallet: WALLET }), run);
+		expect(run.routines.create[0]).toMatchObject({
+			spec: { minSol: 2, wallet: WALLET },
+			title: "Wallet GgGa…Dujt moves ≥ 2 SOL",
+		});
+		const alert = JSON.stringify({ direction: "below", mint: JUP, price: 0.15, symbol: "JUP" });
+		expect(await runTool("price_alert", alert, run)).toMatchObject({ ok: false });
+		run.seenMints.add(JUP);
+		expect(await runTool("price_alert", alert, run)).toMatchObject({ ok: true });
+		expect(await runTool("watch_launches", "{}", run)).toMatchObject({
+			result: { error: "At most two new routines per answer." },
+		});
+		expect(await runTool("cancel_routine", JSON.stringify({ id: "old1" }), run)).toMatchObject({
+			ok: true,
+		});
+		expect(run.routines.cancel).toEqual(["old1"]);
+	});
+
+	it("registers a device, keeps its routines private, and serves its inbox", async () => {
+		const registered = (await (
+			await SELF.fetch("https://example.com/device/register", { method: "POST" })
+		).json()) as {
+			deviceId: string;
+			deviceKey: string;
+		};
+		const auth = {
+			authorization: `Bearer ${registered.deviceId}.${registered.deviceKey}`,
+			"content-type": "application/json",
+		};
+		expect((await SELF.fetch("https://example.com/routines")).status).toBe(401);
+		const wrong = `Bearer ${registered.deviceId}.${"0".repeat(64)}`;
+		expect(
+			(await SELF.fetch("https://example.com/routines", { headers: { authorization: wrong } }))
+				.status,
+		).toBe(401);
+
+		const put = await SELF.fetch("https://example.com/routines", {
+			body: JSON.stringify({
+				routines: [
+					{
+						bot: { name: "Owl" },
+						botId: "bot1",
+						enabled: true,
+						id: "r1",
+						spec: { minSol: 3, type: "wallet", wallet: WALLET },
+					},
+				],
+				tzOffsetMin: 60,
+			}),
+			headers: auth,
+			method: "PUT",
+		});
+		expect(put.status).toBe(200);
+		expect(await put.json()).toMatchObject({
+			routines: [
+				{ botId: "bot1", enabled: true, id: "r1", title: "Wallet GgGa…Dujt moves ≥ 3 SOL" },
+			],
+		});
+
+		const tooMany = Array.from({ length: 11 }, (_, index) => ({
+			botId: "bot1",
+			id: `r${index}x`,
+			spec: { type: "launches" },
+		}));
+		const refused = await SELF.fetch("https://example.com/routines", {
+			body: JSON.stringify({ routines: tooMany }),
+			headers: auth,
+			method: "PUT",
+		});
+		expect(refused.status).toBe(400);
+
+		expect(await (await SELF.fetch("https://example.com/inbox", { headers: auth })).json()).toEqual(
+			{ items: [] },
+		);
+	});
+});
+
+describe("prepared transactions, handoffs and sharing", () => {
+	const WALLET = "GgGap6tiUKhD8XeUZaHpVB3rerb3zKWNouWQJHozDujt";
+	const OTHER = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+	const JUP = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
+	const context = (userMessage: string) => ({
+		actions: [] as AgentAction[],
+		allowed: toolsFor([], { handoffs: true }),
+		ctx: { passThroughOnException() {}, props: {}, waitUntil() {} } as unknown as ExecutionContext,
+		handoffs: [] as Handoff[],
+		memory: { add: [] as string[], remove: [] as string[] },
+		notes: [] as string[],
+		routines: { cancel: [] as string[], create: [] as Routine[], existing: [] },
+		seenMints: new Set<string>([JUP]),
+		teammates: [{ id: "rugref", name: "Rug Referee", role: "Risk officer", skills: [] }],
+		userMessage,
+		wallet: WALLET,
+	});
+
+	it("sends SOL only to an address the user typed", async () => {
+		const typed = context(`send 0.25 SOL to ${OTHER}`);
+		expect(
+			await runTool("propose_send", JSON.stringify({ amount_sol: 0.25, to: OTHER }), typed),
+		).toMatchObject({ ok: true });
+		expect(typed.actions).toEqual([{ amountSol: 0.25, to: OTHER, type: "send" }]);
+
+		const fromData = context("send 0.1 SOL to the biggest BONK holder");
+		expect(
+			await runTool("propose_send", JSON.stringify({ amount_sol: 0.1, to: OTHER }), fromData),
+		).toMatchObject({ ok: false });
+		expect(fromData.actions).toEqual([]);
+
+		const self = context(`send 1 SOL to ${WALLET}`);
+		expect(
+			await runTool("propose_send", JSON.stringify({ amount_sol: 1, to: WALLET }), self),
+		).toMatchObject({ ok: false });
+	});
+
+	it("prepares a sell with the share the user asked for, replacing an earlier swap for the same token", async () => {
+		const run = context("sell half my JUP");
+		await runTool("propose_swap", JSON.stringify({ mint: JUP, side: "buy", symbol: "JUP" }), run);
+		await runTool(
+			"propose_swap",
+			JSON.stringify({ mint: JUP, sell_percent: 50, side: "sell", symbol: "JUP" }),
+			run,
+		);
+		expect(run.actions).toEqual([
+			{ mint: JUP, sellPct: 50, side: "sell", symbol: "JUP", type: "swap" },
+		]);
+	});
+
+	it("hands one question to a known teammate", async () => {
+		const run = context("ask rug referee about JUP");
+		expect(toolsFor([]).has("ask_teammate")).toBe(false);
+		expect(
+			await runTool(
+				"ask_teammate",
+				JSON.stringify({ question: "Is JUP safe?", teammate: "Nobody" }),
+				run,
+			),
+		).toMatchObject({
+			ok: false,
+		});
+		const asked: string[] = [];
+		const withTeammate = {
+			...run,
+			askTeammate: async (_mate: unknown, question: string) => {
+				asked.push(question);
+				return { answer: "Looks fine.", sources: ["Helius"] };
+			},
+		};
+		const args = JSON.stringify({ question: "Is JUP safe?", teammate: "rug referee" });
+		const [first, second] = await Promise.all([
+			runTool("ask_teammate", args, withTeammate),
+			runTool("ask_teammate", args, withTeammate),
+		]);
+		expect([first.ok, second.ok].sort()).toEqual([false, true]);
+		expect(asked).toEqual(["Is JUP safe?"]);
+		expect(withTeammate.handoffs).toEqual([
+			{ answer: "Looks fine.", botId: "rugref", name: "Rug Referee", question: "Is JUP safe?" },
+		]);
+	});
+
+	it("shares only a bot's setup", async () => {
+		const shared = sanitizeSharedBot({
+			avatar: { color: "red", shape: "blob" },
+			name: "  Rug   Referee ",
+			notes: ["private"],
+			routines: [{ type: "bogus" }, { minSol: 2, type: "wallet", wallet: WALLET }],
+			skills: ["research", "nope"],
+			wallet: WALLET,
+		});
+		expect(shared).toEqual({
+			avatar: { color: "#3B82F6", shape: "circle" },
+			label: "",
+			name: "Rug Referee",
+			persona: "analytical",
+			role: "",
+			routines: [{ minSol: 2, type: "wallet", wallet: WALLET }],
+			skills: ["research"],
+			starters: [],
+		});
+		expect(sanitizeSharedBot({ name: "" })).toBeTypeOf("string");
+
+		const body = JSON.stringify({ bot: { name: "Owl", role: "Watches launches." } });
+		const first = (await (
+			await SELF.fetch("https://example.com/bots/share", { body, method: "POST" })
+		).json()) as { code: string };
+		const again = (await (
+			await SELF.fetch("https://example.com/bots/share", { body, method: "POST" })
+		).json()) as { code: string };
+		expect(first.code).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
+		expect(again.code).toBe(first.code);
+		expect(
+			await (await SELF.fetch(`https://example.com/bots/shared/${first.code}`)).json(),
+		).toMatchObject({
+			bot: { name: "Owl", role: "Watches launches.", routines: [] },
+		});
+		expect((await SELF.fetch("https://example.com/bots/shared/nope")).status).toBe(400);
+	});
+});
