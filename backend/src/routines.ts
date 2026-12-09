@@ -6,26 +6,32 @@
 // (the app pulls them into each bot's thread when it opens) and out as a push.
 //
 // Cost: price alerts share one Jupiter call per run, launch scouts share one cached pool list, wallet watches
-// cost one Helius credit per check plus ten only when something moved, and only briefings call a model, capped
-// per device per day.
+// cost one Helius credit per check plus ten only when something moved, token watches share one batched market
+// call per run, and only briefings and watch explanations call a model, capped per device per day.
 
 import { parseAgentRequest, runAgentTask } from "./agent.ts";
 import { sendPush, PUSH_TOKEN } from "./push.ts";
 import {
+	describeConditions,
 	describeSpec,
+	formatMetric,
 	LIMITS,
+	WATCH_METRICS,
 	nextRunAt,
 	sanitizeSpec,
 	type Routine,
 	type RoutineSpec,
 } from "./routine-spec.ts";
 import { rpcUrl, secrets, upstreamFor, USER_AGENT } from "./upstream.ts";
+import { evaluateWatch, loadTokenMetrics, type TokenMetrics, type WatchState } from "./watch.ts";
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 const ID = /^[A-Za-z0-9_-]{2,40}$/;
 /** Routines handled per cron run. A run is due again next minute if more were waiting. */
 const BATCH = 40;
 const BRIEFINGS_PER_RUN = 3;
+/** Fired watches that get an AI read in one run. Any beyond this alert without one. */
+const EXPLAINS_PER_RUN = 3;
 const INBOX_DAYS = 7;
 const MAX_FAILS = 10;
 
@@ -390,6 +396,8 @@ const short = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)
 interface Shared {
 	prices?: Promise<Record<string, { usdPrice?: number } | undefined>>;
 	pools?: Promise<Pool[]>;
+	tokens?: Promise<Map<string, TokenMetrics>>;
+	explainsLeft: number;
 }
 
 interface Pool {
@@ -600,11 +608,8 @@ async function checkWallet(
 	};
 }
 
-async function runBriefing(
-	row: RoutineRow,
-	spec: Extract<RoutineSpec, { type: "briefing" }>,
-	ctx: ExecutionContext,
-): Promise<Outcome> {
+/** Counts one model run against the device's daily budget, and says whether it is still within it. */
+async function takeModelRun(row: RoutineRow) {
 	const { database } = db();
 	const day = new Date(Date.now() + row.tz_offset * 60_000).toISOString().slice(0, 10);
 	const usage = await database
@@ -613,7 +618,15 @@ async function runBriefing(
 		)
 		.bind(row.device_id, day)
 		.first<{ runs: number }>();
-	if ((usage?.runs ?? 0) > LIMITS.briefingsPerDay) {
+	return (usage?.runs ?? 0) <= LIMITS.briefingsPerDay;
+}
+
+async function runBriefing(
+	row: RoutineRow,
+	spec: Extract<RoutineSpec, { type: "briefing" }>,
+	ctx: ExecutionContext,
+): Promise<Outcome> {
+	if (!(await takeModelRun(row))) {
 		return { state: {}, status: `Skipped: ${LIMITS.briefingsPerDay} briefings a day is the limit` };
 	}
 	const stored = JSON.parse(row.bot) as { bot?: Record<string, unknown>; wallet?: string };
@@ -641,6 +654,64 @@ async function runBriefing(
 	};
 }
 
+async function checkWatch(
+	row: RoutineRow,
+	spec: Extract<RoutineSpec, { type: "watch" }>,
+	state: Record<string, unknown>,
+	shared: Shared,
+	ctx: ExecutionContext,
+): Promise<Outcome> {
+	const metrics = (await shared.tokens!).get(spec.mint);
+	if (!metrics) return { state, status: "No market data for this token right now" };
+	const result = evaluateWatch(spec, metrics, state as WatchState, Date.now());
+	if (!result.fire) return { state: { ...result.state }, status: result.status };
+
+	const facts = result.values.map(({ metric, value }) => ({
+		label: WATCH_METRICS[metric].label.replace(/^./, (c) => c.toUpperCase()),
+		value: formatMetric(metric, value),
+	}));
+	if (metrics.price !== undefined && !result.values.some((v) => v.metric === "price"))
+		facts.unshift({ label: "Price", value: usd(metrics.price) });
+	let take = "";
+	if (spec.explain && shared.explainsLeft > 0 && (await takeModelRun(row))) {
+		shared.explainsLeft--;
+		take = await explainWatch(row, spec, facts, ctx).catch(() => "");
+	}
+	const after = spec.repeat
+		? "I'll alert again only after this stops holding and comes back."
+		: "This watch is now off.";
+	return {
+		delivery: {
+			actions: [{ mint: spec.mint, symbol: spec.symbol, type: "swap" }],
+			body: take ? `${take}\n\n${after}` : `Your conditions all hold now. ${after}`,
+			facts,
+			title: `${spec.symbol}: ${describeConditions(spec.conditions)}`,
+		},
+		done: !spec.repeat,
+		state: { ...result.state },
+		status: result.status,
+	};
+}
+
+/** A short read of why a watch fired, from the bot that owns it, using live data. */
+async function explainWatch(
+	row: RoutineRow,
+	spec: Extract<RoutineSpec, { type: "watch" }>,
+	facts: { label: string; value: string }[],
+	ctx: ExecutionContext,
+) {
+	const stored = JSON.parse(row.bot) as { bot?: Record<string, unknown>; wallet?: string };
+	const input = parseAgentRequest({
+		bot: stored.bot ?? {},
+		message: `Your watch on ${spec.symbol} (mint ${spec.mint}) just fired: ${facts.map((f) => `${f.label} ${f.value}`).join(", ")}. In two or three sentences, using live data, say whether this looks like it matters and the likely cause. Set nothing up.`,
+		tzOffsetMin: row.tz_offset,
+		wallet: stored.wallet,
+	});
+	if (!input) return "";
+	const answer = await runAgentTask(input, ctx, { budgetMs: 25_000, routines: false });
+	return answer.status === 200 ? String(answer.body.reply ?? "").trim() : "";
+}
+
 async function runOne(row: RoutineRow, shared: Shared, ctx: ExecutionContext): Promise<Outcome> {
 	const spec = JSON.parse(row.spec) as RoutineSpec;
 	const state = JSON.parse(row.state || "{}") as Record<string, unknown>;
@@ -653,6 +724,8 @@ async function runOne(row: RoutineRow, shared: Shared, ctx: ExecutionContext): P
 			return checkWallet(spec, state);
 		case "briefing":
 			return runBriefing(row, spec, ctx);
+		case "watch":
+			return checkWatch(row, spec, state, shared, ctx);
 	}
 }
 
@@ -679,7 +752,9 @@ export async function runDueRoutines(ctx: ExecutionContext, now = Date.now()) {
 
 	const specs = due.map((row) => JSON.parse(row.spec) as RoutineSpec);
 	const mints = [...new Set(specs.flatMap((spec) => (spec.type === "price" ? [spec.mint] : [])))];
-	const shared: Shared = {};
+	const shared: Shared = { explainsLeft: EXPLAINS_PER_RUN };
+	const watched = [...new Set(specs.flatMap((spec) => (spec.type === "watch" ? [spec.mint] : [])))];
+	if (watched.length) shared.tokens = loadTokenMetrics(watched, fetchJson);
 	if (mints.length) {
 		const key = secrets().JUP_API_KEY;
 		shared.prices = fetchJson<Record<string, { usdPrice?: number }>>(

@@ -53,6 +53,16 @@ export type RoutineSpec =
   | { type: 'wallet'; wallet: string; minSol: number }
   | { type: 'price'; mint: string; symbol: string; direction: 'above' | 'below'; price: number }
   | { type: 'launches'; keyword?: string; minLiquidityUsd: number; minVolume1hUsd: number; maxAgeMinutes: number }
+  /** Alerts when every condition holds at once. The backend checks the metric names and units. */
+  | {
+      type: 'watch'
+      mint: string
+      symbol: string
+      conditions: { metric: string; op: 'above' | 'below'; value: number }[]
+      repeat: boolean
+      cooldownMinutes: number
+      explain: boolean
+    }
 
 export interface BotRoutine {
   id: string

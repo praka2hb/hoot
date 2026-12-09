@@ -47,7 +47,7 @@ interface Answer {
 function request(item: Case) {
 	return {
 		bot: { name: "Hoot", notes: item.notes ?? [], persona: "analytical", role: "", skills: [] },
-		...(legacy ? {} : { features: ["ask", "confirm", "context"] }),
+		...(legacy ? {} : { features: ["ask", "confirm", "context", "watch"] }),
 		history: item.history ?? [],
 		message: item.say,
 		routines: [],
@@ -55,6 +55,28 @@ function request(item: Case) {
 		tzOffsetMin: 0,
 		wallet: item.wallet,
 	};
+}
+
+/**
+ * Whether a value has what was expected. Objects match on the expected keys only. An expected array matches
+ * when it has the same length and each expected item matches some item, in any order.
+ */
+function matches(actual: unknown, wanted: unknown): boolean {
+	if (Array.isArray(wanted))
+		return (
+			Array.isArray(actual) &&
+			actual.length === wanted.length &&
+			wanted.every((item) => actual.some((candidate) => matches(candidate, item)))
+		);
+	if (wanted && typeof wanted === "object")
+		return Boolean(
+			actual &&
+				typeof actual === "object" &&
+				Object.entries(wanted).every(([key, value]) =>
+					matches((actual as Record<string, unknown>)[key], value),
+				),
+		);
+	return actual === wanted;
 }
 
 /** Returns the reasons a case failed; empty when it passed. */
@@ -88,7 +110,7 @@ export function score(item: Case, answer: Answer): string[] {
 		if (!match) failures.push(`no ${expect.routine.type} routine`);
 		else
 			for (const [key, value] of Object.entries(expect.routine.fields ?? {})) {
-				if (match.spec[key] !== value)
+				if (!matches(match.spec[key], value))
 					failures.push(
 						`${key} is ${JSON.stringify(match.spec[key])}, wanted ${JSON.stringify(value)}`,
 					);

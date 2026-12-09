@@ -4,7 +4,7 @@
 // small JSON summary rather than the raw API response, so a bot's context stays short and cheap. The model
 // sees only the name, description and input schema. Adding a data source means adding tools here.
 
-import { describeSpec, sanitizeSpec, type Routine } from "./routine-spec.ts";
+import { describeSpec, sanitizeSpec, WATCH_METRICS, type Routine } from "./routine-spec.ts";
 import { secrets, upstreamFor, USER_AGENT } from "./upstream.ts";
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -97,13 +97,15 @@ export const MAX_NOTES = 20;
  */
 export function toolsFor(
 	skills: SkillId[],
-	options: { routines?: boolean; handoffs?: boolean; ask?: boolean } = {},
+	options: { routines?: boolean; handoffs?: boolean; ask?: boolean; watch?: boolean } = {},
 ) {
 	const chosen = skills.length ? skills : SKILL_IDS;
 	return new Set<string>([
 		...ALWAYS,
 		...(options.ask ? ["ask_user"] : []),
 		...(options.routines ? ROUTINE_TOOLS : []),
+		// Only clients that can store a watch's conditions get it.
+		...(options.routines && options.watch ? ["watch_token"] : []),
 		...(options.handoffs ? ["ask_teammate"] : []),
 		...chosen.flatMap((skill) => SKILLS[skill].tools),
 	]);
@@ -1270,6 +1272,60 @@ export const TOOLS: Tool[] = [
 				},
 				context,
 			),
+		source: "Hoot",
+	},
+	{
+		description:
+			"Watch a token from the server and push an alert when all conditions hold at once. Metrics: price (USD), change_5m/change_1h/change_6h/change_24h (percent move, -10 is down 10%), volume_1h and volume_24h (USD), volume_spike (last hour's volume as a multiple of its normal hourly volume), liquidity (USD), liquidity_change_since_start (percent since the watch began), market_cap (USD), buy_share_1h (buys as a percent of the last hour's trades). It alerts when the conditions start to hold, not again until they stop and come back, and at most once per cooldown. Look the token up first to get its mint.",
+		name: "watch_token",
+		parameters: object(
+			{
+				conditions: {
+					description: "1 to 3 conditions that must all hold at once",
+					items: object(
+						{
+							metric: { enum: Object.keys(WATCH_METRICS), type: "string" },
+							op: { enum: ["above", "below"], type: "string" },
+							value: number("Threshold in the metric's unit: USD, percent, or a multiple"),
+						},
+						["metric", "op", "value"],
+					),
+					maxItems: 3,
+					minItems: 1,
+					type: "array",
+				},
+				cooldown_minutes: int("Least time between alerts, 30 to 1440. Default 240"),
+				explain: {
+					description:
+						"Add a short AI read of why it fired. Only when the user asks whether a move matters or why",
+					type: "boolean",
+				},
+				mint: str("Token mint, from a tool result"),
+				repeat: {
+					description: "Keep watching after an alert (default true). False for a one-time alert",
+					type: "boolean",
+				},
+				symbol: str("Token symbol"),
+			},
+			["mint", "symbol", "conditions"],
+		),
+		async run(args, context) {
+			if (!context.seenMints.has(String(args.mint))) {
+				throw new ToolError("Look the token up first, so the watch reads the right mint.");
+			}
+			return addRoutine(
+				{
+					conditions: args.conditions,
+					cooldownMinutes: args.cooldown_minutes,
+					explain: args.explain,
+					mint: args.mint,
+					repeat: args.repeat,
+					symbol: args.symbol,
+					type: "watch",
+				},
+				context,
+			);
+		},
 		source: "Hoot",
 	},
 	{

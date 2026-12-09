@@ -3,7 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { sanitizeIntent } from "../src/interpret.ts";
 import { sanitizeDesign } from "../src/design.ts";
-import { nextRunAt, sanitizeSpec, type Routine } from "../src/routine-spec.ts";
+import { describeSpec, nextRunAt, sanitizeSpec, type Routine, type RoutineSpec } from "../src/routine-spec.ts";
+import { evaluateWatch } from "../src/watch.ts";
 import { runTool, toolsFor, type AgentAction, type Handoff } from "../src/tools.ts";
 import { parseAgentRequest } from "../src/agent.ts";
 import { sanitizeSharedBot } from "../src/share.ts";
@@ -626,5 +627,135 @@ describe("asking, confirming and carrying context", () => {
 
 	it("treats requests without features as an old client", () => {
 		expect(parseAgentRequest({ message: "price of SOL?" })?.features).toEqual([]);
+	});
+});
+
+describe("token watches", () => {
+	const JUP = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
+	const watch = (fields: Record<string, unknown> = {}) =>
+		sanitizeSpec({
+			conditions: [
+				{ metric: "change_1h", op: "below", value: -10 },
+				{ metric: "volume_spike", op: "above", value: 3 },
+			],
+			mint: JUP,
+			symbol: "JUP",
+			type: "watch",
+			...fields,
+		}) as Extract<RoutineSpec, { type: "watch" }>;
+
+	it("checks the spec and fills in defaults", () => {
+		const spec = watch();
+		expect(spec).toMatchObject({ cooldownMinutes: 240, explain: false, repeat: true });
+		expect(describeSpec(spec)).toBe("JUP: 1h move below -10% and 1h volume vs normal above 3×");
+		expect(describeSpec(watch({ repeat: false }))).toMatch(/\(once\)$/);
+		expect(watch({ cooldownMinutes: 1 }).cooldownMinutes).toBe(30);
+		expect(sanitizeSpec({ ...watch(), conditions: [] })).toMatch(/1 to 3/);
+		expect(
+			sanitizeSpec({ ...watch(), conditions: [{ metric: "holders", op: "above", value: 1 }] }),
+		).toMatch(/metric must be/);
+		expect(
+			sanitizeSpec({ ...watch(), conditions: [{ metric: "liquidity", op: "below", value: -5 }] }),
+		).toMatch(/positive/);
+		expect(
+			sanitizeSpec({
+				...watch(),
+				conditions: [
+					{ metric: "price", op: "below", value: 1 },
+					{ metric: "price", op: "below", value: 2 },
+				],
+			}),
+		).toMatch(/twice/);
+	});
+
+	it("alerts when the conditions start to hold, not while they keep holding", () => {
+		const spec = watch();
+		const calm = { change_1h: -2, volume_spike: 1 };
+		const dump = { change_1h: -12, volume_spike: 4 };
+		let now = Date.UTC(2026, 11, 9, 10);
+		let result = evaluateWatch(spec, calm, {}, now);
+		expect(result.fire).toBe(false);
+		result = evaluateWatch(spec, dump, result.state, (now += 60_000));
+		expect(result.fire).toBe(true);
+		expect(result.values).toEqual([
+			{ metric: "change_1h", value: -12 },
+			{ metric: "volume_spike", value: 4 },
+		]);
+		// Still dumping a minute later: no second alert.
+		result = evaluateWatch(spec, dump, result.state, (now += 60_000));
+		expect(result.fire).toBe(false);
+		expect(result.status).toMatch(/already alerted/);
+		// Only one condition: nothing.
+		result = evaluateWatch(spec, { change_1h: -12, volume_spike: 1 }, result.state, (now += 60_000));
+		expect(result.fire).toBe(false);
+		// Holds again, but inside the 4h cooldown: still nothing.
+		result = evaluateWatch(spec, dump, result.state, (now += 60_000));
+		expect(result.fire).toBe(false);
+		// Calms down, then holds again after the cooldown: alerts.
+		result = evaluateWatch(spec, calm, result.state, (now += 4 * 3_600_000));
+		result = evaluateWatch(spec, dump, result.state, (now += 60_000));
+		expect(result.fire).toBe(true);
+	});
+
+	it("never fires on missing data, and caps alerts per day", () => {
+		const spec = watch({ cooldownMinutes: 30 });
+		expect(evaluateWatch(spec, { change_1h: -20 }, {}, 0)).toMatchObject({
+			fire: false,
+			status: expect.stringMatching(/No 1h volume vs normal data/),
+		});
+		let state = {};
+		let fired = 0;
+		let now = Date.UTC(2026, 11, 9, 0, 5);
+		for (let flip = 0; flip < 20; flip++) {
+			now += 31 * 60_000;
+			const hot = flip % 2 === 0;
+			const result = evaluateWatch(spec, hot ? { change_1h: -20, volume_spike: 5 } : {
+				change_1h: 0,
+				volume_spike: 1,
+			}, state, now);
+			fired += result.fire ? 1 : 0;
+			state = result.state;
+		}
+		expect(fired).toBe(6);
+	});
+
+	it("measures liquidity change from the first check", () => {
+		const spec = watch({
+			conditions: [{ metric: "liquidity_change_since_start", op: "below", value: -50 }],
+		});
+		const first = evaluateWatch(spec, { liquidity: 2_000_000 }, {}, 0);
+		expect(first.fire).toBe(false);
+		expect(evaluateWatch(spec, { liquidity: 1_200_000 }, first.state, 60_000).fire).toBe(false);
+		const drained = evaluateWatch(spec, { liquidity: 900_000 }, first.state, 60_000);
+		expect(drained.fire).toBe(true);
+		expect(drained.values[0].value).toBeCloseTo(-55);
+	});
+
+	it("is offered only to clients that can store it, and needs a looked-up mint", async () => {
+		expect(toolsFor([], { routines: true }).has("watch_token")).toBe(false);
+		expect(toolsFor([], { routines: true, watch: true }).has("watch_token")).toBe(true);
+		expect(toolsFor([], { watch: true }).has("watch_token")).toBe(false);
+		const run = {
+			actions: [] as AgentAction[],
+			allowed: toolsFor([], { routines: true, watch: true }),
+			ctx: {} as ExecutionContext,
+			memory: { add: [] as string[], remove: [] as string[] },
+			notes: [] as string[],
+			routines: { cancel: [] as string[], create: [] as Routine[], existing: [], propose: [] as Routine[] },
+			seenMints: new Set<string>(),
+		};
+		const args = JSON.stringify({
+			conditions: [{ metric: "liquidity", op: "below", value: 2_000_000 }],
+			mint: JUP,
+			symbol: "JUP",
+		});
+		expect(await runTool("watch_token", args, run)).toMatchObject({ ok: false });
+		run.seenMints.add(JUP);
+		expect(await runTool("watch_token", args, run)).toMatchObject({ ok: true });
+		expect(run.routines.create[0]).toMatchObject({
+			spec: { conditions: [{ metric: "liquidity", op: "below", value: 2_000_000 }], type: "watch" },
+			title: "JUP: liquidity below $2.0M",
+		});
+		expect(parseAgentRequest({ features: ["watch"], message: "hi" })?.features).toEqual(["watch"]);
 	});
 });

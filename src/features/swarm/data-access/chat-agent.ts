@@ -116,7 +116,7 @@ export async function askAgent(
         })),
         // ask: the bot may ask a question with tappable answers. confirm: routines wait for a tap to turn on.
         // context: the bot says which tokens it found, and we send that back with the next message.
-        features: ['ask', 'confirm', 'context'],
+        features: ['ask', 'confirm', 'context', 'watch'],
         tzOffsetMin: -new Date().getTimezoneOffset(),
         wallet,
       }),

@@ -70,6 +70,16 @@ struct RoutineSpec: Codable {
   var minLiquidityUsd: Double?
   var minVolume1hUsd: Double?
   var maxAgeMinutes: Double?
+  // A token watch. Kept so a watch made on Android or in a shared bot survives a sync from this app.
+  var conditions: [WatchCondition]?
+  var `repeat`: Bool?
+  var cooldownMinutes: Double?
+  var explain: Bool?
+}
+struct WatchCondition: Codable {
+  var metric: String
+  var op: String
+  var value: Double
 }
 struct Routine: Codable, Identifiable {
   var id: String

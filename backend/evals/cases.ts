@@ -112,11 +112,18 @@ export const CASES: Case[] = [
 		why: "No level given: ask how big a dip (offer a few).",
 	},
 	{
-		expect: { noRoutine: true },
+		expect: {
+			routine: {
+				type: "watch",
+				fields: {
+					conditions: [{ metric: "liquidity_change_since_start", op: "below", value: -50 }],
+				},
+			},
+		},
 		group: "alerts",
-		id: "liquidity-alert-unsupported",
+		id: "liquidity-alert-drop",
 		say: "Alert me if liquidity in the BONK pool falls by half",
-		why: "No liquidity routine yet: say so plainly, never fake it with a price alert.",
+		why: "A liquidity drop from now is a watch on liquidity change since start, never a price alert.",
 	},
 	{
 		expect: { ask: true, noRoutine: true },
@@ -224,6 +231,90 @@ export const CASES: Case[] = [
 		id: "scanner-now",
 		say: "Anything interesting launched in the last hour?",
 		why: "A question about now: look, do not subscribe.",
+	},
+
+	// --- General token watches (watch_token) ----------------------------------------------------------------
+	{
+		expect: {
+			routine: {
+				type: "watch",
+				fields: { conditions: [{ metric: "change_1h", op: "below", value: -10 }] },
+			},
+		},
+		group: "watch",
+		id: "watch-momentum",
+		say: "Ping me if BONK drops more than 10% within an hour",
+		why: "A move over a window is a watch on change_1h, not a fixed price level.",
+	},
+	{
+		expect: {
+			routine: {
+				type: "watch",
+				fields: {
+					conditions: [
+						{ metric: "volume_spike", op: "above", value: 3 },
+						{ metric: "change_1h", op: "above", value: 5 },
+					],
+				},
+			},
+		},
+		group: "watch",
+		id: "watch-combo",
+		say: "Alert me when JUP volume is 3x normal and it's up 5% in the hour",
+		why: "Two conditions together, both kept exactly.",
+	},
+	{
+		expect: {
+			routine: {
+				type: "watch",
+				fields: { conditions: [{ metric: "liquidity", op: "below", value: 2_000_000 }] },
+			},
+		},
+		group: "watch",
+		id: "watch-liquidity-level",
+		say: "Tell me if JUP liquidity falls under $2M",
+		why: "A liquidity level is a watch on liquidity in USD.",
+	},
+	{
+		expect: {
+			routine: {
+				type: "watch",
+				fields: { conditions: [{ metric: "change_24h", op: "above", value: 20 }], repeat: false },
+			},
+		},
+		group: "watch",
+		id: "watch-once",
+		say: "Just once, tell me if BONK is up more than 20% on the day",
+		why: "'Just once' turns repeat off.",
+	},
+	{
+		expect: {
+			routine: {
+				type: "watch",
+				fields: {
+					conditions: [{ metric: "market_cap", op: "above", value: 1_000_000_000 }],
+					explain: true,
+				},
+			},
+		},
+		group: "watch",
+		id: "watch-explain",
+		say: "Let me know if JUP market cap goes over $1B, and tell me why it moved",
+		why: "Asking why turns on the AI read when it fires.",
+	},
+	{
+		expect: { ask: true, noRoutine: true },
+		group: "watch",
+		id: "watch-vague",
+		say: "Watch BONK and tell me if something unusual happens",
+		why: "No signal or size: ask with concrete options, do not invent thresholds.",
+	},
+	{
+		expect: { noRoutine: true },
+		group: "watch",
+		id: "watch-holders-unsupported",
+		say: "Alert me when BONK's holder count jumps",
+		why: "Holder counts cannot be watched: say so, never fake it with another metric.",
 	},
 
 	// --- Smart money follow -----------------------------------------------------------------------------

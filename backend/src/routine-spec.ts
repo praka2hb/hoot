@@ -3,7 +3,36 @@
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
-/** A briefing runs the bot's agent on a task and sends the answer. The other three need no language model. */
+/**
+ * What a token watch can test. One batched market-data call per cron run covers every watched token, so adding a
+ * metric costs nothing per check. Units: usd, pct (a percent, -10 is down 10%) or x (a multiple).
+ */
+export const WATCH_METRICS = {
+	price: { label: "price", unit: "usd" },
+	change_5m: { label: "5m move", unit: "pct" },
+	change_1h: { label: "1h move", unit: "pct" },
+	change_6h: { label: "6h move", unit: "pct" },
+	change_24h: { label: "24h move", unit: "pct" },
+	volume_1h: { label: "1h volume", unit: "usd" },
+	volume_24h: { label: "24h volume", unit: "usd" },
+	/** The last hour's volume over the 24h hourly average, in its top pool. */
+	volume_spike: { label: "1h volume vs normal", unit: "x" },
+	liquidity: { label: "liquidity", unit: "usd" },
+	/** Against the liquidity recorded on the watch's first check. */
+	liquidity_change_since_start: { label: "liquidity change since the watch began", unit: "pct" },
+	market_cap: { label: "market cap", unit: "usd" },
+	/** Buys as a share of the last hour's trades in its top pool. */
+	buy_share_1h: { label: "buys share of 1h trades", unit: "pct" },
+} as const;
+
+export type WatchMetric = keyof typeof WATCH_METRICS;
+export interface WatchCondition {
+	metric: WatchMetric;
+	op: "above" | "below";
+	value: number;
+}
+
+/** A briefing runs the bot's agent on a task and sends the answer. The others need no language model. */
 export type RoutineSpec =
 	| { type: "briefing"; task: string; time?: string; everyHours?: number }
 	| { type: "wallet"; wallet: string; minSol: number }
@@ -14,6 +43,20 @@ export type RoutineSpec =
 			minLiquidityUsd: number;
 			minVolume1hUsd: number;
 			maxAgeMinutes: number;
+	  }
+	/**
+	 * A general token watch: alerts when every condition holds at once. It alerts when they start to hold, not
+	 * again until they stop and come back, and never more often than the cooldown. `repeat: false` turns it off
+	 * after the first alert. `explain` adds a short AI read of why it fired, from the daily briefing budget.
+	 */
+	| {
+			type: "watch";
+			mint: string;
+			symbol: string;
+			conditions: WatchCondition[];
+			repeat: boolean;
+			cooldownMinutes: number;
+			explain: boolean;
 	  };
 
 export interface Routine {
@@ -28,10 +71,13 @@ export const LIMITS = {
 	briefingsPerDay: 6,
 	minBriefingHours: 4,
 	routinesPerDevice: 10,
+	/** A watch alerts at most this many times a day, whatever its cooldown. */
+	watchAlertsPerDay: 6,
+	watchConditions: 3,
 };
 
 /** How often each kind is checked. Briefings follow their own schedule. */
-export const INTERVAL_SEC = { launches: 180, price: 60, wallet: 120 } as const;
+export const INTERVAL_SEC = { launches: 180, price: 60, wallet: 120, watch: 60 } as const;
 
 function num(value: unknown) {
 	const parsed = typeof value === "number" ? value : Number.parseFloat(String(value ?? ""));
@@ -90,9 +136,66 @@ export function sanitizeSpec(raw: unknown): RoutineSpec | string {
 				type: "launches",
 			};
 		}
+		case "watch": {
+			const mint = str(input.mint, 44);
+			if (!ADDRESS.test(mint)) return "mint must be a token mint address.";
+			const symbol = str(input.symbol, 16).replace(/[^\p{L}\p{N}$._-]/gu, "") || "token";
+			const raw = Array.isArray(input.conditions) ? input.conditions : [];
+			if (!raw.length || raw.length > LIMITS.watchConditions)
+				return `A watch needs 1 to ${LIMITS.watchConditions} conditions.`;
+			const conditions: WatchCondition[] = [];
+			for (const item of raw as Record<string, unknown>[]) {
+				const condition = sanitizeCondition(item);
+				if (typeof condition === "string") return condition;
+				if (conditions.some((c) => c.metric === condition.metric && c.op === condition.op))
+					return `${condition.metric} is given twice.`;
+				conditions.push(condition);
+			}
+			return {
+				conditions,
+				cooldownMinutes: Math.min(1440, Math.max(30, Math.round(num(input.cooldownMinutes) ?? 240))),
+				explain: input.explain === true,
+				mint,
+				repeat: input.repeat !== false,
+				symbol,
+				type: "watch",
+			};
+		}
 		default:
-			return "type must be briefing, wallet, price or launches.";
+			return "type must be briefing, wallet, price, launches or watch.";
 	}
+}
+
+function sanitizeCondition(input: Record<string, unknown> | null): WatchCondition | string {
+	const metric = input?.metric as WatchMetric;
+	if (!metric || !(metric in WATCH_METRICS))
+		return `metric must be one of: ${Object.keys(WATCH_METRICS).join(", ")}.`;
+	if (input?.op !== "above" && input?.op !== "below") return "op must be above or below.";
+	const value = num(input.value);
+	if (value === undefined) return `${metric} needs a number.`;
+	const { unit } = WATCH_METRICS[metric];
+	if (unit === "usd" && value <= 0) return `${metric} is in USD and must be positive.`;
+	if (unit === "x" && (value <= 0 || value > 1000)) return `${metric} is a multiple, like 3.`;
+	if (metric === "buy_share_1h" && (value < 0 || value > 100)) return "buy_share_1h is 0 to 100.";
+	if (unit === "pct" && (value < -100 || value > 100_000)) return `${metric} is a percent.`;
+	if (unit === "pct" && value <= -100 && input.op === "below") return `${metric} cannot fall below -100%.`;
+	return { metric, op: input.op, value };
+}
+
+/** A metric's value as people read it: $1.2M, -10%, 3×. */
+export function formatMetric(metric: WatchMetric, value: number) {
+	const { unit } = WATCH_METRICS[metric];
+	if (unit === "usd") return usd(value);
+	if (unit === "x") return `${Number(value.toFixed(1))}×`;
+	const rounded = Math.abs(value) >= 10 ? Math.round(value) : Number(value.toFixed(1));
+	return metric === "buy_share_1h" ? `${rounded}%` : `${rounded > 0 ? "+" : ""}${rounded}%`;
+}
+
+/** "1h move below -10% and 1h volume vs normal above 3×". */
+export function describeConditions(conditions: WatchCondition[]) {
+	return conditions
+		.map((c) => `${WATCH_METRICS[c.metric].label} ${c.op} ${formatMetric(c.metric, c.value)}`)
+		.join(" and ");
 }
 
 function usd(value: number) {
@@ -123,6 +226,8 @@ export function describeSpec(spec: RoutineSpec) {
 			]
 				.filter(Boolean)
 				.join(", ");
+		case "watch":
+			return `${spec.symbol}: ${describeConditions(spec.conditions)}${spec.repeat ? "" : " (once)"}`;
 	}
 }
 
