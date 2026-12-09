@@ -20,7 +20,7 @@ import {
   sendToRoaster,
   updateBot,
 } from './swarm-store'
-import type { SwarmSettings } from './swarm-types'
+import type { BotRoutine, SwarmSettings } from './swarm-types'
 
 const TICK_MS = 5000
 
@@ -97,6 +97,7 @@ export async function sendChatMessage(id: string, text: string, connectedWallet?
   }
   if (isTask) {
     const teammates = $bots.get().filter((item) => item.id !== id)
+    const started = Date.now()
     const answer = await askAgent(apiUrl, bot, message, history, connectedWallet, teammates)
     if (answer) {
       if (!$bots.get().some((item) => item.id === id)) return
@@ -118,7 +119,13 @@ export async function sendChatMessage(id: string, text: string, connectedWallet?
           }
         }
         addMessage(id, answer.reply, 'bot', {
-          actions: answer.actions,
+          actions: [
+            ...answer.actions,
+            ...answer.routines.propose.map((routine) => ({ routine, type: 'routine' as const })),
+            ...(answer.question?.options ?? []).map((text) => ({ text, type: 'reply' as const })),
+          ],
+          ...(answer.context ? { context: answer.context } : {}),
+          thoughtMs: Date.now() - started,
           facts: [
             ...(answer.sources.length ? [{ label: 'Live data', value: answer.sources.join(' · ') }] : []),
             ...added.map((note) => ({ label: 'Remembered', value: note })),
@@ -148,6 +155,17 @@ export async function sendChatMessage(id: string, text: string, connectedWallet?
   }
 }
 
+/** Turns on a routine the bot proposed, once. Returns false when it was already on. */
+export function turnOnRoutine(botId: string, routine: BotRoutine) {
+  const bot = $bots.get().find((item) => item.id === botId)
+  if (!bot || (bot.routines ?? []).some((item) => item.id === routine.id)) {
+    return false
+  }
+  applyRoutineChanges(botId, [{ ...routine, enabled: true }], [])
+  addMessage(botId, `Turned on: ${routine.title}`, 'bot')
+  return true
+}
+
 /** The last few turns of a bot's thread, oldest first, so a follow-up question has its context. */
 function recentTurns(botId: string): AgentTurn[] {
   return $reports
@@ -158,6 +176,7 @@ function recentTurns(botId: string): AgentTurn[] {
     .map((report) => ({
       from: report.from === 'user' ? ('user' as const) : ('bot' as const),
       text: [report.title, report.body].filter(Boolean).join('\n').slice(0, 600),
+      ...(report.context ? { context: report.context } : {}),
     }))
     .filter((turn) => turn.text)
 }

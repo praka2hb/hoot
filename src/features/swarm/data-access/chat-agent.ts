@@ -21,8 +21,12 @@ export interface AgentAnswer {
   sources: string[]
   /** Notes the bot chose to keep or drop about its user. */
   memory: { add: string[]; remove: string[] }
-  /** Routines the bot set up or stopped. */
-  routines: { create: BotRoutine[]; cancel: string[] }
+  /** Routines the bot set up or stopped. `propose` waits for the user to turn it on. */
+  routines: { create: BotRoutine[]; propose: BotRoutine[]; cancel: string[] }
+  /** A clarifying question, with answers the user can tap. The reply is the question itself. */
+  question: { text: string; options: string[] } | null
+  /** Tokens it looked up, to send back with the next message. */
+  context: string
   /** Questions the bot handed to other bots, with their answers. */
   handoffs: { botId: string; name: string; question: string; answer: string }[]
 }
@@ -61,6 +65,8 @@ export async function designBot(apiUrl: string, description: string): Promise<Bo
 export interface AgentTurn {
   from: 'user' | 'bot'
   text: string
+  /** What an earlier answer returned as `context`. */
+  context?: string
 }
 
 /** Returns the bot's answer, or an error message to show in the thread. Null when the backend has no agent. */
@@ -108,6 +114,9 @@ export async function askAgent(
           role: mate.role || mate.label || '',
           skills: mate.skills ?? [],
         })),
+        // ask: the bot may ask a question with tappable answers. confirm: routines wait for a tap to turn on.
+        // context: the bot says which tokens it found, and we send that back with the next message.
+        features: ['ask', 'confirm', 'context'],
         tzOffsetMin: -new Date().getTimezoneOffset(),
         wallet,
       }),
@@ -118,7 +127,9 @@ export async function askAgent(
     const body = (await response.json().catch(() => null)) as
       | (Partial<Omit<AgentAnswer, 'memory'>> & {
           memory?: { add?: unknown; remove?: unknown }
-          routines?: { create?: unknown; cancel?: unknown }
+          routines?: { create?: unknown; propose?: unknown; cancel?: unknown }
+          question?: { text?: unknown; options?: unknown } | null
+          context?: unknown
           handoffs?: unknown
           error?: string
           actions?: unknown[]
@@ -138,17 +149,24 @@ export async function askAgent(
     )
     const strings = (value: unknown) =>
       Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+    // The backend built and checked these; keep only well-formed ones.
+    const routineList = (value: unknown) =>
+      (Array.isArray(value) ? value : []).filter(
+        (item): item is BotRoutine =>
+          typeof item?.id === 'string' && typeof item?.title === 'string' && typeof item?.spec?.type === 'string',
+      )
+    const options = strings(body.question?.options).slice(0, 4)
     return {
+      context: typeof body.context === 'string' ? body.context.slice(0, 400) : '',
+      question:
+        typeof body.question?.text === 'string' && options.length >= 2 ? { options, text: body.question.text } : null,
       actions,
       handoffs,
       memory: { add: strings(body.memory?.add), remove: strings(body.memory?.remove) },
       routines: {
         cancel: strings(body.routines?.cancel),
-        // The backend built and checked these; keep only well-formed ones.
-        create: (Array.isArray(body.routines?.create) ? body.routines.create : []).filter(
-          (item): item is BotRoutine =>
-            typeof item?.id === 'string' && typeof item?.title === 'string' && typeof item?.spec?.type === 'string',
-        ),
+        create: routineList(body.routines?.create),
+        propose: routineList(body.routines?.propose),
       },
       reply: body.reply,
       sources: body.sources ?? [],

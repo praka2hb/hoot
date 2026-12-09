@@ -1,35 +1,45 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { View } from 'react-native'
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withDelay,
   withRepeat,
   withSequence,
   withTiming,
 } from 'react-native-reanimated'
-import Svg, { Circle, Defs, Ellipse, RadialGradient, Rect, Stop } from 'react-native-svg'
+import Svg, { Circle, ClipPath, Defs, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg'
 
 import type { BotAvatar } from '@/features/swarm/data-access/swarm-types'
-import { EYE_HEIGHT, EYE_WIDTH, eyeCentres, GAZES } from '@/features/swarm/ui/avatar-faces'
+import { EXPRESSIONS } from './avatar-faces'
 
-const INK = '#101012'
+const OUTLINE =
+  'M20.6 9.6Q21.4 6.3 23.5 9L39 28.4Q62.5 24.5 87 28.4L106.7 15.4Q109.5 13.5 110.2 17C113.1 28.6 116.4 44.5 115.4 62.7C114 94.2 96.8 114.8 67.1 120.2Q63.6 120.9 60.2 120C29.3 113.9 12.9 92.4 12.2 62.2Q11.5 38.9 20.6 9.6Z'
+const BEAK = 'M56 73Q55.5 72 56.8 72H64.1Q65.3 72 64.9 73.3Q63.8 78.6 61.2 81.8Q60.6 82.6 60 81.7Q57.3 78 56 73Z'
+const BOX = '0 0 128 128'
+const INK = '#131415'
 
-function mix(hex: string, target: number, amount: number) {
-  const value = Number.parseInt(hex.replace('#', ''), 16)
-  const channel = (shift: number) => {
-    const base = (value >> shift) & 255
-    return Math.round(base + (target - base) * amount)
-  }
-  return `rgb(${channel(16)},${channel(8)},${channel(0)})`
+const SHADING: Record<string, readonly [string, string, string]> = {
+  '#08B85B': ['#82F981', '#007344', '#3AE692'],
+  '#FF5125': ['#FFAC65', '#B72C18', '#FF8052'],
+  '#225590': ['#72A8CC', '#112849', '#4C7FBA'],
+  '#00B9BA': ['#6CF5D7', '#006B71', '#27D6CB'],
+  '#3663FC': ['#73AEFF', '#2335AA', '#6388FF'],
+  '#F13A83': ['#FFA1B8', '#AC1B5B', '#FF6A9E'],
 }
 
-/**
- * A bot's face: a soft orb of light whose edge melts into a glow, with two pill eyes that blink.
- * `float` adds a slow hover for hero placements; `still` turns all motion off. `face` swaps the
- * eyes for another expression, drawn in the same square as the orb.
- */
+function mix(hex: string, target: number, amount: number) {
+  const rgb = Number.parseInt(hex.slice(1), 16)
+  const channels = [16, 8, 0].map((shift) => {
+    const base = (rgb >> shift) & 255
+    return Math.round(base + (target - base) * amount)
+  })
+  return `rgb(${channels.join(',')})`
+}
+
 export function SwarmUiAvatar({
   avatar,
   dimmed,
@@ -46,104 +56,102 @@ export function SwarmUiAvatar({
   still?: boolean
 }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '')
+  const reducedMotion = useReducedMotion()
   const [blinkDelay] = useState(() => 1800 + Math.random() * 3600)
   const lid = useSharedValue(1)
   const hover = useSharedValue(0)
-  const gaze = GAZES[avatar.shape]
+  const expression = EXPRESSIONS[avatar.shape] ?? EXPRESSIONS.circle
+  const focused = avatar.shape === 'squircle'
+  const color = avatar.color.toUpperCase()
+  const [light, deep, rim] = SHADING[color] ?? [mix(color, 255, 0.38), mix(color, 0, 0.37), mix(color, 255, 0.18)]
 
   useEffect(() => {
-    if (still || face) {
-      return
-    }
-    lid.set(
-      withRepeat(
-        withSequence(
-          withDelay(blinkDelay, withTiming(0.1, { duration: 80 })),
-          withTiming(1, { duration: 130 }),
-          // A quick second blink now and then reads as alive rather than mechanical.
-          withDelay(180, withTiming(0.1, { duration: 70 })),
-          withTiming(1, { duration: 120 }),
+    lid.set(1)
+    hover.set(0)
+    if (still || reducedMotion) return
+    if (!face)
+      lid.set(
+        withRepeat(
+          withSequence(withDelay(blinkDelay, withTiming(0.1, { duration: 80 })), withTiming(1, { duration: 130 })),
+          -1,
         ),
-        -1,
-      ),
-    )
-  }, [blinkDelay, face, lid, still])
-
-  useEffect(() => {
-    if (!float || still) {
-      return
+      )
+    if (float) hover.set(withRepeat(withTiming(1, { duration: 2600, easing: Easing.inOut(Easing.sin) }), -1, true))
+    return () => {
+      cancelAnimation(lid)
+      cancelAnimation(hover)
     }
-    hover.set(withRepeat(withTiming(1, { duration: 2600, easing: Easing.inOut(Easing.sin) }), -1, true))
-  }, [float, hover, still])
+  }, [blinkDelay, face, float, hover, lid, still, reducedMotion])
 
-  const eyeStyle = useAnimatedStyle(() => ({ transform: [{ scaleY: lid.get() }] }))
-  const orbStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -hover.get() * size * 0.05 }] }))
-  const glowStyle = useAnimatedStyle(() => ({
-    opacity: 1 - hover.get() * 0.25,
-    transform: [{ scale: 1 + hover.get() * 0.05 }],
+  const blink = useAnimatedStyle(() => ({ transform: [{ scaleY: lid.get() }] }))
+  const motion = useAnimatedStyle(() => ({
+    transform: [{ translateY: -hover.get() * size * 0.05 }, { rotate: `${expression.tilt}deg` }],
   }))
-
-  const layer = { height: size, position: 'absolute', width: size } as const
+  const layer = { position: 'absolute', height: size, width: size } as const
+  const discs = (
+    <>
+      <Circle cx={40.5} cy={56} r={focused ? 18.5 : 18.2} />
+      <Circle cx={focused ? 83.5 : 84.4} cy={focused ? 56 : 58.3} r={focused ? 18.5 : 21.3} />
+    </>
+  )
 
   return (
-    <View style={{ height: size, opacity: dimmed ? 0.4 : 1, width: size }}>
-      {/* The glow that spills below the orb, like light through frosted glass. */}
-      <Animated.View style={[layer, glowStyle]}>
-        <Svg height={size} viewBox="0 0 100 100" width={size}>
+    <View style={{ width: size, height: size, opacity: dimmed ? 0.4 : 1 }}>
+      <Animated.View style={[layer, motion]}>
+        <Svg height={size} width={size} viewBox={BOX}>
           <Defs>
-            <RadialGradient cx="50%" cy="50%" id={`${id}h`} r="50%">
-              <Stop offset="0" stopColor={avatar.color} stopOpacity={0.55} />
-              <Stop offset="0.6" stopColor={avatar.color} stopOpacity={0.28} />
-              <Stop offset="1" stopColor={avatar.color} stopOpacity={0} />
+            <RadialGradient id={id + 'body'} cx="32%" cy="23%" rx="88%" ry="88%">
+              <Stop offset="0" stopColor={light} />
+              <Stop offset={0.28} stopColor={color} />
+              <Stop offset={0.66} stopColor={color} />
+              <Stop offset={0.94} stopColor={deep} />
+              <Stop offset="1" stopColor={rim} />
             </RadialGradient>
+            <LinearGradient id={id + 'edge'} x2="55%" y2="100%">
+              <Stop offset="0" stopColor={light} />
+              <Stop offset={0.65} stopColor={deep} />
+              <Stop offset="1" stopColor={rim} />
+            </LinearGradient>
+            <LinearGradient id={id + 'white'} x1="25%" x2="75%" y2="100%">
+              <Stop offset="0" stopColor="#FFFFFF" />
+              <Stop offset={0.63} stopColor="#FAFAF9" />
+              <Stop offset="1" stopColor="#E5E5E3" />
+            </LinearGradient>
           </Defs>
-          <Ellipse cx={50} cy={56} fill={`url(#${id}h)`} rx={50} ry={44} />
+          <Path d={OUTLINE} fill={`url(#${id}body)`} stroke={`url(#${id}edge)`} strokeWidth={1} />
+          <G fill={`url(#${id}white)`}>
+            {discs}
+            <Path d={BEAK} />
+          </G>
         </Svg>
-      </Animated.View>
-
-      <Animated.View style={[layer, orbStyle]}>
-        <Svg height={size} viewBox="0 0 100 100" width={size}>
-          <Defs>
-            <RadialGradient cx="50%" cy="38%" id={`${id}o`} r="62%">
-              <Stop offset="0" stopColor={mix(avatar.color, 255, 0.5)} />
-              <Stop offset="0.45" stopColor={mix(avatar.color, 255, 0.12)} />
-              <Stop offset="0.64" stopColor={avatar.color} stopOpacity={0.96} />
-              <Stop offset="0.8" stopColor={avatar.color} stopOpacity={0.6} />
-              <Stop offset="0.92" stopColor={avatar.color} stopOpacity={0.2} />
-              <Stop offset="1" stopColor={avatar.color} stopOpacity={0} />
-            </RadialGradient>
-            <RadialGradient cx="50%" cy="50%" id={`${id}s`} r="50%">
-              <Stop offset="0" stopColor="#FFF" stopOpacity={0.5} />
-              <Stop offset="1" stopColor="#FFF" stopOpacity={0} />
-            </RadialGradient>
-            <RadialGradient cx="50%" cy="50%" id={`${id}d`} r="50%">
-              <Stop offset="0" stopColor={mix(avatar.color, 0, 0.35)} stopOpacity={0.45} />
-              <Stop offset="1" stopColor={mix(avatar.color, 0, 0.35)} stopOpacity={0} />
-            </RadialGradient>
-          </Defs>
-          <Circle cx={50} cy={49} fill={`url(#${id}o)`} r={48} />
-          <Ellipse cx={50} cy={72} fill={`url(#${id}d)`} rx={30} ry={14} />
-          <Ellipse cx={50} cy={22} fill={`url(#${id}s)`} rx={26} ry={13} />
-        </Svg>
-
         {face ? (
           <View style={layer}>{face}</View>
         ) : (
-          <Animated.View style={[layer, { transformOrigin: `50% ${gaze.y}%` }, eyeStyle]}>
-            <Svg height={size} viewBox="0 0 100 100" width={size}>
-              {eyeCentres(gaze).map((x) => (
+          <Animated.View style={[layer, { transformOrigin: '50% 45%' }, blink]}>
+            <Svg height={size} width={size} viewBox={BOX}>
+              <Rect x={36.5 + expression.dx} y={47 + expression.dy} width={8.8} height={18} rx={4.4} fill={INK} />
+              {avatar.shape === 'triangle' ? (
+                <Path d="M74 59Q83 49 93 58" fill="none" stroke={INK} strokeWidth={4.7} strokeLinecap="round" />
+              ) : (
                 <Rect
+                  x={79 + expression.dx}
+                  y={(focused ? 47 : 48) + expression.dy}
+                  width={focused ? 8.8 : 10}
+                  height={focused ? 18 : 21}
+                  rx={4.5}
                   fill={INK}
-                  height={EYE_HEIGHT}
-                  key={x}
-                  rx={EYE_WIDTH / 2}
-                  width={EYE_WIDTH}
-                  x={x - EYE_WIDTH / 2}
-                  y={gaze.y - EYE_HEIGHT / 2}
                 />
-              ))}
+              )}
             </Svg>
           </Animated.View>
+        )}
+        {expression.lids && !face && (
+          <Svg height={size} width={size} viewBox={BOX} style={layer}>
+            <Defs>
+              <ClipPath id={id + 'lids'}>{discs}</ClipPath>
+            </Defs>
+            <Path d={expression.lids} fill={deep} clipPath={`url(#${id}lids)`} />
+          </Svg>
         )}
       </Animated.View>
     </View>

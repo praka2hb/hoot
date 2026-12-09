@@ -13,14 +13,14 @@ import { haptic } from '@/features/shell/data-access/haptic'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiAura } from '@/features/shell/ui/shell-ui-aura'
 import { ShellUiPress } from '@/features/shell/ui/shell-ui-press'
-import { runBotNow, sendChatMessage } from '@/features/swarm/data-access/swarm-engine'
+import { runBotNow, sendChatMessage, turnOnRoutine } from '@/features/swarm/data-access/swarm-engine'
 import { $bots, $reports, $running, markBotRead, sendToRoaster } from '@/features/swarm/data-access/swarm-store'
 import { BOT_KINDS, type BotAction, type BotKind } from '@/features/swarm/data-access/swarm-types'
 import { useNow } from '@/features/swarm/data-access/use-now'
 import { STARTERS } from '@/features/swarm/swarm-feature-new'
 import { SwarmUiAvatar } from '@/features/swarm/ui/swarm-ui-avatar'
 import { SwarmUiAttribution } from '@/features/swarm/ui/swarm-ui-attribution'
-import { SwarmUiTyping } from '@/features/swarm/ui/swarm-ui-pulse'
+import { SwarmUiThinking } from '@/features/swarm/ui/swarm-ui-thinking'
 import { SwarmUiMessage } from '@/features/swarm/ui/swarm-ui-report'
 
 const WORKING: Record<BotKind, string> = {
@@ -116,6 +116,13 @@ export function SwarmFeatureBot({ draft, id }: { draft?: string; id: string }) {
         // Opens the send review screen. The wallet shows the transfer again before anything is signed.
         router.push({ params: { amount: String(action.amountSol), botId, to: action.to }, pathname: '/send' })
         break
+      case 'reply':
+        // An answer to the bot's question goes back as the user's next message.
+        void send(action.text)
+        break
+      case 'routine':
+        turnOnRoutine(botId, action.routine)
+        break
     }
   }
 
@@ -181,7 +188,20 @@ export function SwarmFeatureBot({ draft, id }: { draft?: string; id: string }) {
         ))}
 
         {isRunning || sending ? (
-          <SwarmUiTyping color={mutedColor} label={sending ? 'Thinking' : WORKING[bot.kind]} />
+          <SwarmUiThinking
+            avatar={bot.avatar}
+            key={sending ? 'chat' : 'run'}
+            steps={
+              sending
+                ? [
+                    'Reading your message',
+                    ...(bot.kind === 'unassigned' ? [] : [WORKING[bot.kind]]),
+                    'Checking live data',
+                    'Putting it together',
+                  ]
+                : [WORKING[bot.kind]]
+            }
+          />
         ) : null}
         {bot.lastError && !isRunning ? (
           <View className="gap-3 self-start rounded-[22px] bg-red-500/10 p-4">

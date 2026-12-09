@@ -5,6 +5,7 @@ import {
   AVATAR_COLORS,
   AVATAR_SHAPES,
   getKindMeta,
+  JOB_AVATARS,
   type Bot,
   type BotAvatar,
   type BotRoutine,
@@ -80,7 +81,7 @@ function uid() {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 }
 
-function randomAvatar(): BotAvatar {
+export function randomAvatar(): BotAvatar {
   return {
     color: AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)],
     shape: AVATAR_SHAPES[Math.floor(Math.random() * AVATAR_SHAPES.length)],
@@ -169,10 +170,12 @@ export function addMessage(
   botId: string,
   body: string,
   from: 'user' | 'bot',
-  extra: Pick<Partial<Report>, 'actions' | 'facts'> = {},
+  extra: Pick<Partial<Report>, 'actions' | 'facts' | 'context' | 'thoughtMs'> = {},
 ) {
   const message: Report = {
     actions: extra.actions ?? [],
+    ...(extra.context ? { context: extra.context } : {}),
+    ...(extra.thoughtMs ? { thoughtMs: extra.thoughtMs } : {}),
     at: Date.now(),
     body,
     botId,
@@ -223,7 +226,7 @@ export function sendToRoaster(mint: string, persona: PersonaId): Bot {
     return next
   }
   const meta = getKindMeta('roaster')
-  const created = createBot({ name: meta.label, persona })
+  const created = createBot({ avatar: JOB_AVATARS.roaster, name: meta.label, persona })
   const assigned: Partial<Bot> = {
     config: { ...meta.defaultConfig, targets: [mint] },
     enabled: true,

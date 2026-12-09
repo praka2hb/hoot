@@ -8,17 +8,33 @@ export interface BotAvatar {
 }
 
 export const AVATAR_SHAPES: AvatarShape[] = ['circle', 'squircle', 'diamond', 'hexagon', 'triangle', 'star']
-export const AVATAR_COLORS = [
-  '#F97316',
-  '#EAB308',
-  '#22C55E',
-  '#14B8A6',
-  '#3B82F6',
-  '#8B5CF6',
-  '#EC4899',
-  '#EF4444',
-  '#737373',
-]
+export const JOB_AVATARS: Record<Exclude<BotKind, 'unassigned'>, BotAvatar> = {
+  scout: { shape: 'circle', color: '#08B85B' },
+  roaster: { shape: 'star', color: '#FF5125' },
+  stalker: { shape: 'hexagon', color: '#225590' },
+  guardian: { shape: 'diamond', color: '#00B9BA' },
+  basis: { shape: 'squircle', color: '#3663FC' },
+  custom: { shape: 'triangle', color: '#F13A83' },
+}
+
+export const AVATAR_COLOR_NAMES: Record<string, string> = {
+  '#08B85B': 'Emerald',
+  '#FF5125': 'Vermilion',
+  '#225590': 'Midnight',
+  '#00B9BA': 'Turquoise',
+  '#3663FC': 'Cobalt',
+  '#F13A83': 'Raspberry',
+  '#F97316': 'Tangerine',
+  '#EAB308': 'Gold',
+  '#22C55E': 'Leaf',
+  '#14B8A6': 'Jade',
+  '#3B82F6': 'Sky',
+  '#8B5CF6': 'Violet',
+  '#EC4899': 'Rose',
+  '#EF4444': 'Scarlet',
+  '#737373': 'Graphite',
+}
+export const AVATAR_COLORS = Object.keys(AVATAR_COLOR_NAMES)
 export type PersonaId = 'witty' | 'ruthless' | 'analytical' | 'memelord'
 
 /** Groups of live-data tools a bot can use when it answers. The backend maps each to its tools. */
@@ -111,6 +127,10 @@ export type BotAction =
   | { type: 'send'; to: string; amountSol: number }
   | { type: 'roast'; mint: string; symbol: string }
   | { type: 'open'; url: string; label: string }
+  /** One tappable answer to the bot's question: sends `text` as the user's next message. */
+  | { type: 'reply'; text: string }
+  /** A routine the bot proposed. Nothing runs until the user taps it on. */
+  | { type: 'routine'; routine: BotRoutine }
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 
@@ -150,6 +170,18 @@ export function parseBotAction(raw: unknown): BotAction | null {
   ) {
     return { label: action.label.slice(0, 40), type: 'open', url: action.url }
   }
+  if (action.type === 'reply' && typeof action.text === 'string' && action.text.trim()) {
+    return { text: action.text.trim().slice(0, 40), type: 'reply' }
+  }
+  const routine = action.routine as Record<string, any> | undefined
+  if (
+    action.type === 'routine' &&
+    typeof routine?.id === 'string' &&
+    typeof routine.title === 'string' &&
+    typeof routine.spec?.type === 'string'
+  ) {
+    return { routine: routine as BotRoutine, type: 'routine' }
+  }
   return null
 }
 
@@ -170,6 +202,10 @@ export interface Report {
   read: boolean
   /** Set on messages the user typed. Everything else in a thread came from the bot. */
   from?: 'user'
+  /** Tokens the bot looked up for this answer ("BONK <mint>"), sent back so a follow-up can say "buy it". */
+  context?: string
+  /** How long the bot took to answer a chat message, shown as "Thought for 6s". */
+  thoughtMs?: number
 }
 
 export type ReportDraft = Pick<Report, 'severity' | 'title' | 'body' | 'facts' | 'actions'>

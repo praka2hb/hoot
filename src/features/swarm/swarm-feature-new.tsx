@@ -11,17 +11,16 @@ import { ShellUiPress } from '@/features/shell/ui/shell-ui-press'
 import { designBot, type BotDesign } from '@/features/swarm/data-access/chat-agent'
 import { PERSONAS } from '@/features/swarm/data-access/persona'
 import { readShareCode } from '@/features/swarm/data-access/share'
-import { API_URL, createBot } from '@/features/swarm/data-access/swarm-store'
+import { API_URL, createBot, randomAvatar } from '@/features/swarm/data-access/swarm-store'
 import {
-  AVATAR_COLORS,
-  AVATAR_SHAPES,
+  JOB_AVATARS,
   getKindMeta,
   SKILLS,
   type BotAvatar,
   type BotKind,
 } from '@/features/swarm/data-access/swarm-types'
 import { SwarmUiAvatar } from '@/features/swarm/ui/swarm-ui-avatar'
-import { SwarmUiIdentityForm } from '@/features/swarm/ui/swarm-ui-identity-form'
+import { SwarmUiAppearancePicker, SwarmUiIdentityForm } from '@/features/swarm/ui/swarm-ui-identity-form'
 
 /** The first message suggested for a bot created from a job shortcut. */
 export const STARTERS: Record<Exclude<BotKind, 'unassigned'>, string> = {
@@ -54,10 +53,7 @@ export function SwarmFeatureNew() {
     }
   }
   const [name, setName] = useState(kind ? getKindMeta(kind).label : '')
-  const [avatar, setAvatar] = useState<BotAvatar>(() => ({
-    color: AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)],
-    shape: AVATAR_SHAPES[Math.floor(Math.random() * AVATAR_SHAPES.length)],
-  }))
+  const [avatar, setAvatar] = useState<BotAvatar>(() => (kind && JOB_AVATARS[kind]) || randomAvatar())
   const [description, setDescription] = useState('')
   const [design, setDesign] = useState<BotDesign | null>(null)
   const [designing, setDesigning] = useState(false)
@@ -135,6 +131,8 @@ export function SwarmFeatureNew() {
               <Text className="text-2xl font-semibold text-foreground">{design.name}</Text>
               {design.label ? <Text className="text-center text-base text-muted">{design.label}</Text> : null}
             </View>
+
+            <SwarmUiAppearancePicker avatar={design.avatar} onAvatar={(avatar) => setDesign({ ...design, avatar })} />
 
             <View className="gap-2 rounded-[26px] border border-border bg-surface p-4">
               <Text className="text-xs font-semibold uppercase tracking-wider text-muted">Role</Text>

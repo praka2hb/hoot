@@ -5,6 +5,7 @@ import { sanitizeIntent } from "../src/interpret.ts";
 import { sanitizeDesign } from "../src/design.ts";
 import { nextRunAt, sanitizeSpec, type Routine } from "../src/routine-spec.ts";
 import { runTool, toolsFor, type AgentAction, type Handoff } from "../src/tools.ts";
+import { parseAgentRequest } from "../src/agent.ts";
 import { sanitizeSharedBot } from "../src/share.ts";
 
 it("reports its mode on /health", async () => {
@@ -143,8 +144,10 @@ describe("agent tools", () => {
 			cancel: [] as string[],
 			create: [] as Routine[],
 			existing: [] as { id: string; title: string }[],
+			propose: [] as Routine[],
 		},
 		seenMints: new Set<string>(),
+		question: undefined as { text: string; options: string[] } | undefined,
 	});
 
 	it("answers an unknown tool with an error instead of throwing", async () => {
@@ -197,8 +200,10 @@ describe("bot skills and memory", () => {
 			cancel: [] as string[],
 			create: [] as Routine[],
 			existing: [] as { id: string; title: string }[],
+			propose: [] as Routine[],
 		},
 		seenMints: new Set<string>(),
+		question: undefined as { text: string; options: string[] } | undefined,
 	});
 
 	it("keeps a bot to the tools of its skills", async () => {
@@ -316,6 +321,7 @@ describe("routines", () => {
 				cancel: [] as string[],
 				create: [] as Routine[],
 				existing: [{ id: "old1", title: "Old" }],
+				propose: [] as Routine[],
 			},
 			seenMints: new Set<string>(),
 		};
@@ -408,7 +414,12 @@ describe("prepared transactions, handoffs and sharing", () => {
 		handoffs: [] as Handoff[],
 		memory: { add: [] as string[], remove: [] as string[] },
 		notes: [] as string[],
-		routines: { cancel: [] as string[], create: [] as Routine[], existing: [] },
+		routines: {
+			cancel: [] as string[],
+			create: [] as Routine[],
+			existing: [],
+			propose: [] as Routine[],
+		},
 		seenMints: new Set<string>([JUP]),
 		teammates: [{ id: "rugref", name: "Rug Referee", role: "Risk officer", skills: [] }],
 		userMessage,
@@ -515,5 +526,105 @@ describe("prepared transactions, handoffs and sharing", () => {
 			bot: { name: "Owl", role: "Watches launches.", routines: [] },
 		});
 		expect((await SELF.fetch("https://example.com/bots/shared/nope")).status).toBe(400);
+	});
+});
+
+describe("asking, confirming and carrying context", () => {
+	const WALLET = "GThUX1Atko4tqhN2NaiTazWSeFWMuiUvfFnyJyUghFMJ";
+	const BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+	const context = (confirm = false) => ({
+		actions: [] as AgentAction[],
+		allowed: toolsFor([], { ask: true, routines: true }),
+		confirm,
+		ctx: { passThroughOnException() {}, props: {}, waitUntil() {} } as unknown as ExecutionContext,
+		memory: { add: [] as string[], remove: [] as string[] },
+		notes: [] as string[],
+		routines: {
+			cancel: [] as string[],
+			create: [] as Routine[],
+			existing: [] as { id: string; title: string }[],
+			propose: [] as Routine[],
+		},
+		seenMints: new Set<string>(),
+		question: undefined as { text: string; options: string[] } | undefined,
+	});
+
+	it("offers ask_user only to clients that asked for it", () => {
+		expect(toolsFor([], { routines: true }).has("ask_user")).toBe(false);
+		expect(toolsFor([], { ask: true, routines: true }).has("ask_user")).toBe(true);
+	});
+
+	it("keeps a question with two to four distinct, short options", async () => {
+		const run = context();
+		const args = JSON.stringify({
+			options: ["1 SOL", "5 SOL", "5 SOL", "20 SOL", "100 SOL", "x".repeat(80)],
+			question: "How big a move   should I alert you about?",
+		});
+		expect(await runTool("ask_user", args, run)).toMatchObject({ ok: true });
+		expect(run.question).toEqual({
+			options: ["1 SOL", "5 SOL", "20 SOL", "100 SOL"],
+			text: "How big a move should I alert you about?",
+		});
+	});
+
+	it("refuses a question with nothing to tap", async () => {
+		const run = context();
+		const args = JSON.stringify({ options: ["Yes"], question: "Which one?" });
+		expect(await runTool("ask_user", args, run)).toMatchObject({ ok: false });
+		expect(run.question).toBeUndefined();
+	});
+
+	it("proposes routines instead of switching them on when the client confirms", async () => {
+		const run = context(true);
+		const args = JSON.stringify({ min_sol: 5, wallet: WALLET });
+		expect(await runTool("watch_wallet", args, run)).toMatchObject({
+			ok: true,
+			result: { proposed: expect.any(String) },
+		});
+		expect(run.routines.create).toEqual([]);
+		expect(run.routines.propose).toHaveLength(1);
+		expect(run.routines.propose[0].spec).toEqual({ minSol: 5, type: "wallet", wallet: WALLET });
+	});
+
+	it("still switches routines on for old clients", async () => {
+		const run = context(false);
+		await runTool("watch_wallet", JSON.stringify({ min_sol: 5, wallet: WALLET }), run);
+		expect(run.routines.create).toHaveLength(1);
+		expect(run.routines.propose).toEqual([]);
+	});
+
+	it("counts proposals toward the per-answer limit and lets the bot withdraw one", async () => {
+		const run = context(true);
+		const args = (min: number) => JSON.stringify({ min_sol: min, wallet: WALLET });
+		await runTool("watch_wallet", args(1), run);
+		await runTool("watch_wallet", args(2), run);
+		expect(await runTool("watch_wallet", args(3), run)).toMatchObject({ ok: false });
+		const id = run.routines.propose[0].id;
+		expect(await runTool("cancel_routine", JSON.stringify({ id }), run)).toMatchObject({
+			ok: true,
+		});
+		expect(run.routines.propose).toHaveLength(1);
+		expect(run.routines.cancel).toEqual([]);
+	});
+
+	it("reads features and the found-earlier line, and ignores anything else", () => {
+		const request = parseAgentRequest({
+			bot: { name: "Scout" },
+			features: ["ask", "confirm", "context", "sign_for_me"],
+			history: [
+				{ from: "user", text: "is BONK safe?", context: "ignored on user turns" },
+				{ from: "bot", text: "Looks fine.", context: `BONK ${BONK}` },
+			],
+			message: "buy 0.2 SOL of it",
+		});
+		expect(request?.features).toEqual(["ask", "confirm", "context"]);
+		expect(request?.history).toEqual([
+			{ from: "user", text: "is BONK safe?" },
+			{ context: `BONK ${BONK}`, from: "bot", text: "Looks fine." },
+		]);
+	});
+
+	it("treats requests without features as an old client", () => {
+		expect(parseAgentRequest({ message: "price of SOL?" })?.features).toEqual([]);
 	});
 });
