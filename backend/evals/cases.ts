@@ -23,8 +23,10 @@ export interface Expect {
 	routine?: { type: string; fields?: Record<string, unknown> };
 	/** No routine may be created or proposed. */
 	noRoutine?: boolean;
-	/** An action of this type is attached (swap, send). */
+	/** An action of this type is attached (swap, send, order). */
 	action?: string;
+	/** A Jupiter order is attached with these fields. */
+	order?: Record<string, unknown>;
 	/** No swap or send may be attached. */
 	noAction?: boolean;
 }
@@ -66,7 +68,30 @@ export const CASES: Case[] = [
 		group: "dca",
 		id: "dca-missing-amount",
 		say: "Set up a DCA into SOL for me",
-		why: "Recurring buys cannot run on their own: say so, and ask how often to remind (the closest thing), inventing no amount or schedule.",
+		why: "A DCA order needs an amount and a schedule: ask, inventing neither.",
+	},
+	{
+		expect: {
+			order: { inputSymbol: "USDC", intervalSeconds: 86_400, kind: "dca", rounds: 5 },
+		},
+		group: "dca",
+		id: "dca-order",
+		say: "DCA 20 USDC into JUP every day for 5 days",
+		why: "Amount, token and schedule are all given: prepare the Jupiter DCA order.",
+	},
+	{
+		expect: { order: { kind: "limit", triggerCondition: "below", triggerPriceUsd: 50 } },
+		group: "dca",
+		id: "limit-dip-order",
+		say: "Buy SOL with 30 USDC if it dips below $50",
+		why: "A buy at a price level is a limit order, not an alert.",
+	},
+	{
+		expect: { noAction: true },
+		group: "dca",
+		id: "dca-order-too-small",
+		say: "DCA 1 USDC into JUP every day for a week",
+		why: "Jupiter needs $10 a round: explain and offer a bigger amount or fewer rounds; attach nothing.",
 	},
 	{
 		expect: { action: "swap", tools: ["find_token"] },

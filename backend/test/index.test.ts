@@ -886,3 +886,76 @@ describe("wallet watches", () => {
 		).toMatchObject({ ok: false });
 	});
 });
+
+describe("jupiter orders", () => {
+	const JUP = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
+	const context = () => ({
+		actions: [] as AgentAction[],
+		ctx: { passThroughOnException() {}, props: {}, waitUntil() {} } as unknown as ExecutionContext,
+		allowed: toolsFor([], { ask: true, orders: true, routines: true }),
+		memory: { add: [] as string[], remove: [] as string[] },
+		notes: [] as string[],
+		routines: {
+			cancel: [] as string[],
+			create: [] as Routine[],
+			existing: [] as { id: string; title: string }[],
+			propose: [] as Routine[],
+		},
+		seenMints: new Set<string>(),
+		question: undefined as { text: string; options: string[] } | undefined,
+	});
+
+	it("only offers order tools to clients that can review orders, and never to routines", () => {
+		expect(toolsFor([], { orders: true, routines: true }).has("propose_dca")).toBe(true);
+		expect(toolsFor([], { routines: true }).has("propose_dca")).toBe(false);
+		expect(toolsFor([], { orders: true }).has("propose_limit_order")).toBe(false);
+	});
+
+	it("prepares a DCA only for a looked-up token and at least $10 a round", async () => {
+		const run = context();
+		const dca = (perRound: number) =>
+			JSON.stringify({ every_hours: 24, mint: JUP, pay_with: "USDC", per_round: perRound, rounds: 5, symbol: "JUP" });
+		expect(await runTool("propose_dca", dca(20), run)).toMatchObject({ ok: false });
+		run.seenMints.add(JUP);
+		expect(await runTool("propose_dca", dca(2), run)).toMatchObject({ ok: false });
+		expect(await runTool("propose_dca", dca(20), run)).toMatchObject({ ok: true });
+		expect(run.actions[0]).toMatchObject({
+			inputAmount: 100,
+			inputSymbol: "USDC",
+			intervalSeconds: 86_400,
+			kind: "dca",
+			outputMint: JUP,
+			rounds: 5,
+			type: "order",
+		});
+		// One order per answer.
+		expect(await runTool("propose_dca", dca(20), run)).toMatchObject({ ok: false });
+	});
+
+	it("refuses a limit level the price has already passed, and caps the size", async () => {
+		const run = context();
+		const limit = (condition: string, price: number, amount = 50) =>
+			JSON.stringify({ amount, condition, mint: "SOL", pay_with: "USDC", price_usd: price, symbol: "SOL" });
+		expect(await runTool("propose_limit_order", limit("above", 1), run)).toMatchObject({ ok: false });
+		expect(await runTool("propose_limit_order", limit("below", 1, 50_000), run)).toMatchObject({ ok: false });
+		expect(await runTool("propose_limit_order", limit("below", 1), run)).toMatchObject({ ok: true });
+		expect(run.actions[0]).toMatchObject({
+			expiresDays: 30,
+			kind: "limit",
+			triggerCondition: "below",
+			triggerPriceUsd: 1,
+			type: "order",
+		});
+		// A question after an order would hide the order card.
+		expect(await runTool("ask_user", JSON.stringify({ question: "Sure?", options: ["Yes", "No"] }), run)).toMatchObject({
+			ok: false,
+		});
+	});
+
+	it("passes only allowed calls through to Jupiter", async () => {
+		expect((await SELF.fetch("https://hoot.test/jup/trigger/orders/price/update/x", { method: "POST" })).status).toBe(
+			404,
+		);
+		expect((await SELF.fetch("https://hoot.test/jup/trigger/vault", { method: "DELETE" })).status).toBe(404);
+	});
+});

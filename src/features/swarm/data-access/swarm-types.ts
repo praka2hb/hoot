@@ -151,6 +151,66 @@ export type BotAction =
   | { type: 'reply'; text: string }
   /** A routine the bot proposed. Nothing runs until the user taps it on. */
   | { type: 'routine'; routine: BotRoutine }
+  /** A Jupiter DCA or limit buy the bot prepared. Nothing moves until the user signs the deposit. */
+  | ({ type: 'order' } & OrderDraft)
+
+/** What the user pays an order with. Orders only ever spend these. */
+export const ORDER_INPUTS: Record<string, { decimals: number; mint: string }> = {
+  SOL: { decimals: 9, mint: 'So11111111111111111111111111111111111111112' },
+  USDC: { decimals: 6, mint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' },
+  USDT: { decimals: 6, mint: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB' },
+}
+
+export interface OrderDraft {
+  kind: 'dca' | 'limit'
+  inputMint: string
+  inputSymbol: 'SOL' | 'USDC' | 'USDT'
+  /** Whole units of the input token, in total. */
+  inputAmount: number
+  outputMint: string
+  outputSymbol: string
+  /** USD value when the bot prepared it. */
+  usdValue: number
+  rounds?: number
+  intervalSeconds?: number
+  triggerCondition?: 'above' | 'below'
+  triggerPriceUsd?: number
+  expiresDays?: number
+}
+
+/** Keeps only an order the app can show and Jupiter can take; anything odd is dropped. */
+export function parseOrderDraft(raw: Record<string, unknown>): OrderDraft | null {
+  const inputSymbol = String(raw.inputSymbol ?? '') as OrderDraft['inputSymbol']
+  const input = ORDER_INPUTS[inputSymbol]
+  const outputMint = typeof raw.outputMint === 'string' && ADDRESS.test(raw.outputMint) ? raw.outputMint : null
+  const inputAmount = Number(raw.inputAmount)
+  const usdValue = Number(raw.usdValue)
+  if (!input || raw.inputMint !== input.mint || !outputMint || outputMint === input.mint) return null
+  if (!(inputAmount > 0) || !(usdValue >= 9.5 && usdValue <= 10_000)) return null
+  const base = {
+    inputAmount,
+    inputMint: input.mint,
+    inputSymbol,
+    outputMint,
+    outputSymbol: typeof raw.outputSymbol === 'string' ? raw.outputSymbol.slice(0, 16) : 'token',
+    usdValue,
+  }
+  if (raw.kind === 'dca') {
+    const rounds = Number(raw.rounds)
+    const intervalSeconds = Number(raw.intervalSeconds)
+    if (!Number.isInteger(rounds) || rounds < 2 || rounds > 100) return null
+    if (!(intervalSeconds >= 60 && intervalSeconds <= 31_536_000)) return null
+    return { ...base, intervalSeconds: Math.round(intervalSeconds), kind: 'dca', rounds }
+  }
+  if (raw.kind === 'limit') {
+    const triggerPriceUsd = Number(raw.triggerPriceUsd)
+    const expiresDays = Math.min(30, Math.max(1, Math.round(Number(raw.expiresDays) || 30)))
+    if (!(triggerPriceUsd > 0)) return null
+    if (raw.triggerCondition !== 'above' && raw.triggerCondition !== 'below') return null
+    return { ...base, expiresDays, kind: 'limit', triggerCondition: raw.triggerCondition, triggerPriceUsd }
+  }
+  return null
+}
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 
@@ -173,6 +233,10 @@ export function parseBotAction(raw: unknown): BotAction | null {
     }
   }
   if (action.type === 'roast' && mint && symbol) return { mint, symbol, type: 'roast' }
+  if (action.type === 'order') {
+    const order = parseOrderDraft(action)
+    return order ? { ...order, type: 'order' } : null
+  }
   if (
     action.type === 'send' &&
     typeof action.to === 'string' &&

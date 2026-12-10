@@ -116,6 +116,12 @@ export function SwarmFeatureBot({ draft, id }: { draft?: string; id: string }) {
         // Opens the send review screen. The wallet shows the transfer again before anything is signed.
         router.push({ params: { amount: String(action.amountSol), botId, to: action.to }, pathname: '/send' })
         break
+      case 'order': {
+        // Opens the order review. The deposit is signed by the user's wallet; Jupiter fills the order later.
+        const { type: _type, ...order } = action
+        router.push({ params: { botId, order: JSON.stringify(order) }, pathname: '/order' })
+        break
+      }
       case 'reply':
         // An answer to the bot's question goes back as the user's next message.
         void send(action.text)

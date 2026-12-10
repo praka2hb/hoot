@@ -97,6 +97,16 @@ export function SwarmFeatureHome() {
       />
       <View className="flex-row items-center">
         <ShellUiPress
+          accessibilityLabel="Your orders"
+          accessibilityRole="button"
+          className="items-center justify-center"
+          hitSlop={8}
+          onPress={() => router.push('/orders')}
+          style={{ height: 44, width: 44 }}
+        >
+          <Ionicons color={mutedColor} name="repeat" size={22} />
+        </ShellUiPress>
+        <ShellUiPress
           accessibilityLabel={unreadTotal ? `Activity, ${unreadTotal} unread` : 'Activity'}
           accessibilityRole="button"
           className="items-center justify-center"

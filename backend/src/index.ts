@@ -4,6 +4,7 @@ import { PUSH_TOKEN, sendPush } from "./push.ts";
 import { handleDeviceRoute, registerDevice, runDueRoutines } from "./routines.ts";
 import { getSharedBot, shareBot } from "./share.ts";
 import { interpret } from "./interpret.ts";
+import { isTriggerPath, proxyTrigger } from "./trigger-proxy.ts";
 import { mode, rpcUrl, secrets, upstreamFor, USER_AGENT } from "./upstream.ts";
 
 // Hoot backend: the only place the CoinGecko API key lives.
@@ -371,6 +372,11 @@ export default {
 			return request.method === "POST"
 				? handlePush(request, url)
 				: json({ error: "Use POST." }, 405);
+		}
+		if (isTriggerPath(url.pathname)) {
+			const response = await proxyTrigger(request, url);
+			for (const [key, value] of Object.entries(CORS)) response.headers.set(key, value);
+			return response;
 		}
 		if (url.pathname.startsWith("/cg/")) {
 			return request.method === "GET"

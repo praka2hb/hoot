@@ -5,6 +5,7 @@
 // sees only the name, description and input schema. Adding a data source means adding tools here.
 
 import { describeSpec, sanitizeSpec, WATCH_METRICS, type Routine } from "./routine-spec.ts";
+import { trackRecordConfidence } from "./track-record.ts";
 import { secrets, upstreamFor, USER_AGENT } from "./upstream.ts";
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -34,7 +35,29 @@ export type AgentAction =
 			sellPct?: number;
 	  }
 	| { type: "send"; to: string; amountSol: number }
-	| { type: "open"; url: string; label: string };
+	| { type: "open"; url: string; label: string }
+	/**
+	 * A Jupiter order the user reviews and funds with one signed deposit; Jupiter fills it while they are away.
+	 * dca: inputAmount split over `rounds`, one every `intervalSeconds`. limit: buy when the output token's USD
+	 * price goes above or below `triggerPriceUsd`.
+	 */
+	| {
+			type: "order";
+			kind: "dca" | "limit";
+			inputMint: string;
+			inputSymbol: string;
+			/** Whole units of the input token, in total. */
+			inputAmount: number;
+			outputMint: string;
+			outputSymbol: string;
+			/** What the deposit was worth when the bot prepared it. */
+			usdValue: number;
+			rounds?: number;
+			intervalSeconds?: number;
+			triggerCondition?: "above" | "below";
+			triggerPriceUsd?: number;
+			expiresDays?: number;
+	  };
 
 /** Another of the user's bots, which this one can hand a question to. */
 export interface Teammate {
@@ -97,7 +120,13 @@ export const MAX_NOTES = 20;
  */
 export function toolsFor(
 	skills: SkillId[],
-	options: { routines?: boolean; handoffs?: boolean; ask?: boolean; watch?: boolean } = {},
+	options: {
+		routines?: boolean;
+		handoffs?: boolean;
+		ask?: boolean;
+		watch?: boolean;
+		orders?: boolean;
+	} = {},
 ) {
 	const chosen = skills.length ? skills : SKILL_IDS;
 	return new Set<string>([
@@ -106,6 +135,8 @@ export function toolsFor(
 		...(options.routines ? ROUTINE_TOOLS : []),
 		// Only clients that can store a watch's conditions get it.
 		...(options.routines && options.watch ? ["watch_token", "watch_trades", "watch_drift"] : []),
+		// Only clients with the order review screen, and only in chat: a running routine never places orders.
+		...(options.routines && options.orders ? ["propose_dca", "propose_limit_order"] : []),
 		...(options.handoffs ? ["ask_teammate"] : []),
 		...chosen.flatMap((skill) => SKILLS[skill].tools),
 	]);
@@ -184,6 +215,13 @@ function optionalText(args: Args, key: string, max = 40) {
 function count(args: Args, key: string, fallback: number, max: number) {
 	const value = Number(args[key]);
 	return Number.isFinite(value) && value >= 1 ? Math.min(max, Math.floor(value)) : fallback;
+}
+
+/** A positive number the order cannot go without. */
+function required(args: Args, key: string) {
+	const value = Number(String(args[key] ?? "").replace(/[$,\s]/g, ""));
+	if (!(Number.isFinite(value) && value > 0)) throw new ToolError(`${key} must be a positive number.`);
+	return value;
 }
 
 function amount(args: Args, key: string) {
@@ -898,7 +936,7 @@ export const TOOLS: Tool[] = [
 	},
 	{
 		description:
-			"Best or most active public traders. Performance metrics (win_rate, avg_return, median_return, sharpe_ratio) rank positions opened 30 to 75 days ago, the most recent ones with a complete 30-day result. Activity metrics (event_count, position_count) cover the last 30 days. Optionally for one asset.",
+			"Best or most active public traders. Performance metrics (win_rate, avg_return, median_return, sharpe_ratio) rank positions opened 30 to 75 days ago, the most recent ones with a complete 30-day result. Activity metrics (event_count, position_count) cover the last 30 days. Optionally for one asset. Each trader has a confidence (high, medium, low, or null for too few positions): the chance their record is skill rather than luck, allowing for how many traders they were picked from.",
 		name: "top_traders",
 		parameters: object({
 			asset: str("Asset symbol or name"),
@@ -939,26 +977,37 @@ export const TOOLS: Tool[] = [
 			});
 			const asset = optionalText(args, "asset");
 			if (asset) query.set("assetIds", String(await assetId(context, asset)));
-			const data = await centaur<{ results: Attrs[] }>(context, `/traders/rankings?${query}`, 600);
+			const data = await centaur<{ meta?: { totalCandidates?: number }; results: Attrs[] }>(
+				context,
+				`/traders/rankings?${query}`,
+				600,
+			);
 			const names = await traderNames(
 				context,
 				data.results.map((row) => row.traderId),
 			);
-			return data.results.map((row) => ({
-				avgReturn30dPct: round(row.timeBasedPerformance?.averageReturnPercentage),
-				bias: row.directionBias?.label,
-				positions: row.positionCount,
-				rank: row.rank,
-				trader: names.get(row.traderId),
-				traderId: row.traderId,
-				winRatePct: round(row.timeBasedPerformance?.winRatePercentage),
-			}));
+			// Ranking on performance picks the luckiest of every candidate; ranking on activity does not.
+			const candidates = performance ? (data.meta?.totalCandidates ?? data.results.length) : 1;
+			return data.results.map((row) => {
+				const p = row.timeBasedPerformance;
+				return {
+					avgReturn30dPct: round(p?.averageReturnPercentage),
+					bias: row.directionBias?.label,
+					confidence: trackRecordConfidence(p?.sharpeRatio, p?.positionsCount, candidates),
+					positions: row.positionCount,
+					rank: row.rank,
+					sharpe: round(p?.sharpeRatio),
+					trader: names.get(row.traderId),
+					traderId: row.traderId,
+					winRatePct: round(p?.winRatePercentage),
+				};
+			});
 		},
 		source: "Centaur",
 	},
 	{
 		description:
-			"One public trader's track record (1D/7D/30D performance, bias, focus) and their current open positions.",
+			"One public trader's track record (1D/7D/30D performance, bias, focus) and their current open positions. Each window has a confidence (high, medium, low, or null for too few positions): the chance that window's record is skill rather than luck.",
 		name: "trader_profile",
 		parameters: object({ trader: str("Trader name, handle, or traderId from top_traders") }, [
 			"trader",
@@ -984,7 +1033,9 @@ export const TOOLS: Tool[] = [
 				return p
 					? {
 							avgReturnPct: round(p.averageReturnPercentage),
+							confidence: trackRecordConfidence(p.sharpeRatio, p.positionsCount),
 							positions: p.positionsCount,
+							sharpe: round(p.sharpeRatio),
 							winRatePct: round(p.winRatePercentage),
 						}
 					: null;
@@ -1192,7 +1243,7 @@ export const TOOLS: Tool[] = [
 			if (
 				context.routines.create.length ||
 				context.routines.propose.length ||
-				context.actions.some((action) => action.type === "swap" || action.type === "send")
+				context.actions.some((action) => action.type !== "open")
 			) {
 				throw new ToolError(
 					"You already set something up in this answer. Do not ask now: finish your answer and say what you set up.",
@@ -1415,6 +1466,95 @@ export const TOOLS: Tool[] = [
 	},
 	{
 		description:
+			"Put a DCA order under your answer: Jupiter buys a token with a fixed amount of SOL, USDC or USDT every interval until the budget is spent, even while the user is away. The user reviews it and signs one deposit into their Jupiter vault. Each round must be worth at least $10. Use the amount, token and schedule the user gave.",
+		name: "propose_dca",
+		parameters: object(
+			{
+				every_hours: number("Hours between buys: 24 is daily, 168 weekly. At least 1"),
+				mint: str("Mint of the token to buy, from a tool result, or 'SOL'"),
+				pay_with: { enum: ["SOL", "USDC", "USDT"], type: "string" },
+				per_round: number("Amount of pay_with spent each round"),
+				rounds: int("How many buys, 2 to 100"),
+				symbol: str("Symbol of the token to buy"),
+			},
+			["pay_with", "per_round", "rounds", "every_hours", "mint", "symbol"],
+		),
+		async run(args, context) {
+			const rounds = Math.round(Number(args.rounds));
+			if (!(rounds >= 2 && rounds <= 100)) throw new ToolError("rounds must be 2 to 100.");
+			const hours = Number(args.every_hours);
+			if (!(hours >= 1 && hours <= 8760)) throw new ToolError("every_hours must be 1 to 8760.");
+			const perRound = required(args, "per_round");
+			const order = await priceOrder(args, perRound * rounds, context);
+			if (order.inputUsd * perRound < 10) {
+				throw new ToolError(
+					`Each round is worth $${round(order.inputUsd * perRound)}; Jupiter needs at least $10 a round.`,
+				);
+			}
+			const action: OrderAction = {
+				...order.action,
+				intervalSeconds: Math.round(hours * 3600),
+				kind: "dca",
+				rounds,
+			};
+			context.actions.push(action);
+			return { ok: true, prepared: describeOrder(action), note: "The user reviews and signs it below." };
+		},
+		source: "Jupiter",
+	},
+	{
+		description:
+			"Put a limit buy order under your answer: Jupiter buys the token with SOL, USDC or USDT when its USD price goes below (buy the dip) or above (breakout) a level, even while the user is away. The user reviews it and signs one deposit into their Jupiter vault. At least $10. Look the token up first.",
+		name: "propose_limit_order",
+		parameters: object(
+			{
+				amount: number("Amount of pay_with to spend"),
+				condition: { enum: ["below", "above"], type: "string" },
+				expires_days: int("Days before an unfilled order ends and refunds, 1 to 30. Default 30"),
+				mint: str("Mint of the token to buy, from a tool result"),
+				pay_with: { enum: ["SOL", "USDC", "USDT"], type: "string" },
+				price_usd: number("USD price of the token that triggers the buy"),
+				symbol: str("Symbol of the token to buy"),
+			},
+			["pay_with", "amount", "mint", "symbol", "condition", "price_usd"],
+		),
+		async run(args, context) {
+			const total = required(args, "amount");
+			const order = await priceOrder(args, total, context);
+			if (order.action.usdValue < 10)
+				throw new ToolError(`That is $${order.action.usdValue}; Jupiter needs at least $10.`);
+			const trigger = Number(args.price_usd);
+			if (!(trigger > 0)) throw new ToolError("price_usd must be a positive USD price.");
+			const condition = args.condition === "above" ? "above" : "below";
+			// A level already passed would fill at once: that is a swap, not an order.
+			if (order.outputUsd !== undefined) {
+				const passed = condition === "below" ? order.outputUsd <= trigger : order.outputUsd >= trigger;
+				if (passed) {
+					throw new ToolError(
+						`${order.action.outputSymbol} is already at $${round(order.outputUsd, 8)}, so this would fill right away. Ask the user for a level ${condition} the current price, or offer a swap now.`,
+					);
+				}
+			}
+			const days = Math.round(Number(args.expires_days) || 30);
+			const action: OrderAction = {
+				...order.action,
+				expiresDays: Math.min(30, Math.max(1, days)),
+				kind: "limit",
+				triggerCondition: condition,
+				triggerPriceUsd: trigger,
+			};
+			context.actions.push(action);
+			return {
+				currentPriceUsd: order.outputUsd,
+				ok: true,
+				prepared: describeOrder(action),
+				note: "The user reviews and signs it below.",
+			};
+		},
+		source: "Jupiter",
+	},
+	{
+		description:
 			"Push an alert once when a token's USD price goes above or below a level. Look the token up with find_token first to get its mint.",
 		name: "price_alert",
 		parameters: object(
@@ -1487,6 +1627,65 @@ export const TOOLS: Tool[] = [
  * Checks a routine the model asked for and queues it for the app, which saves it and syncs it to the server. In
  * confirm mode it is only proposed: the user turns it on with one tap.
  */
+const PAY_WITH: Record<string, { mint: string; decimals: number }> = {
+	SOL: { decimals: 9, mint: SOL_MINT },
+	USDC: { decimals: 6, mint: USDC_MINT },
+	USDT: { decimals: 6, mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB" },
+};
+/** A bot never prepares an order bigger than this, whatever it misread. */
+const MAX_ORDER_USD = 10_000;
+
+/** Checks the tokens of an order and prices its deposit, failing closed when a price is missing. */
+async function priceOrder(args: Args, total: number, context: ToolContext) {
+	if (context.actions.some((action) => action.type === "order"))
+		throw new ToolError("One order per answer.");
+	const pay = String(args.pay_with ?? "").toUpperCase();
+	const input = PAY_WITH[pay];
+	if (!input) throw new ToolError("pay_with must be SOL, USDC or USDT.");
+	const named = String(args.mint ?? "").toUpperCase();
+	const outputMint = named === "SOL" ? SOL_MINT : address(args, "mint");
+	if (outputMint === input.mint) throw new ToolError("The token to buy is the one you pay with.");
+	if (outputMint !== SOL_MINT && !context.seenMints.has(outputMint))
+		throw new ToolError("Look the token up first, so the order buys the right mint.");
+	const prices = await jupiter<Record<string, Attrs>>(
+		context,
+		`/price/v3?ids=${input.mint},${outputMint}`,
+		20,
+	);
+	const inputUsd = Number(prices[input.mint]?.usdPrice);
+	if (!(inputUsd > 0)) throw new ToolError(`No price for ${pay} right now; try again shortly.`);
+	const usdValue = Math.round(inputUsd * total * 100) / 100;
+	if (usdValue > MAX_ORDER_USD)
+		throw new ToolError(`That order is worth $${usdValue}; bots prepare orders up to $${MAX_ORDER_USD}.`);
+	const outputUsd = Number(prices[outputMint]?.usdPrice);
+	const symbol = (named === "SOL" ? "SOL" : text(args, "symbol", 16)).replace(/[^\p{L}\p{N}$._-]/gu, "");
+	return {
+		action: {
+			inputAmount: Number(total.toFixed(input.decimals)),
+			inputMint: input.mint,
+			inputSymbol: pay,
+			outputMint,
+			outputSymbol: symbol || "token",
+			type: "order" as const,
+			usdValue,
+		},
+		inputUsd,
+		outputUsd: outputUsd > 0 ? outputUsd : undefined,
+	};
+}
+
+type OrderAction = Extract<AgentAction, { type: "order" }>;
+
+function describeOrder(action: OrderAction) {
+	if (action.kind === "dca") {
+		const each = action.inputAmount / (action.rounds ?? 1);
+		const hours = (action.intervalSeconds ?? 0) / 3600;
+		const every = hours === 24 ? "day" : hours === 168 ? "week" : `${Number(hours.toFixed(2))} hours`;
+		return `Buy ${action.outputSymbol} with ${Number(each.toFixed(6))} ${action.inputSymbol} every ${every}, ${action.rounds} times ($${action.usdValue} in total)`;
+	}
+	return `Buy ${action.outputSymbol} with ${action.inputAmount} ${action.inputSymbol} ($${action.usdValue}) when it goes ${action.triggerCondition} $${action.triggerPriceUsd}, for up to ${action.expiresDays} days`;
+}
+
 async function addRoutine(raw: Record<string, unknown>, context: ToolContext) {
 	const added = context.routines.create.length + context.routines.propose.length;
 	if (added >= 2) throw new ToolError("At most two new routines per answer.");

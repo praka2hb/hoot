@@ -40,7 +40,7 @@ const MAX_HISTORY = 6;
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const ADDRESS_IN_TEXT = /[1-9A-HJ-NP-Za-km-z]{32,44}/g;
 /** What a client can handle. Old clients send none and get the old behaviour. */
-const FEATURES = ["ask", "confirm", "context", "watch"] as const;
+const FEATURES = ["ask", "confirm", "context", "watch", "orders"] as const;
 type Feature = (typeof FEATURES)[number];
 /** Longest "found earlier" line kept per bot turn. */
 const MAX_CONTEXT = 400;
@@ -117,22 +117,36 @@ How to work:
 ${request.teammates.length ? `- The user's other bots, which you can ask with ask_teammate when the question fits their role better than yours:\n${request.teammates.map((mate) => `  - ${mate.name}: ${(mate.role || "general crypto research").slice(0, 160)}`).join("\n")}\n` : ""}
 - When the user tells you something lasting about themselves (a wallet, a risk limit, a preference) or asks you to remember something, call remember. When they say a note is wrong, call forget. Otherwise leave memory alone.
 ${request.routines.length ? `- Your routines, which run on the server and push alerts while the app is closed:\n${request.routines.map((routine) => `  - ${routine.id}: ${routine.title}`).join("\n")}\n` : ""}- When the user wants something on a schedule or to be told later ("every morning", "ping me when", "tell me if", "if it drops below"), call the routine tool that fits (schedule_briefing, watch_wallet, price_alert, watch_launches) and say what you set up, using the numbers the user gave. To stop one, call cancel_routine with its id. Do not run the task now unless they also asked for an answer now. A one-off question ("what's the price", "what is this wallet doing") never gets a routine.
-${watchRules(request)}
+${watchRules(request)}${orderRules(request)}
 - "Every week" is a briefing every 168 hours.${ask(request)}${confirm(request)}
 - If the user asks for something your tools cannot reach, say so plainly instead of guessing.${missingSkills(request.bot.skills)}
 - This is information, not financial advice. Point out concrete risks (mint authority still enabled, concentrated holders, thin liquidity) when relevant, without lecturing.
+- When you name or recommend a trader, give their record's confidence. Low or null confidence means the record could be luck: say so in plain words with the position count ("only 7 trades, too few to trust"), and prefer a trader with medium or high confidence when suggesting whom to follow or copy, even if their numbers look smaller.
 
 Answer for a phone screen: lead with the answer in one or two sentences, then at most five short lines of supporting facts. Plain text, no markdown tables or headings.`;
 }
 
+function dcaRule(request: AgentRequest) {
+	return request.features.includes("orders")
+		? "For recurring buys (DCA), use propose_dca."
+		: "For recurring buys (DCA), the closest thing is a reminder briefing at their cadence that quotes the buy, which they sign each time.";
+}
+
+function orderRules(request: AgentRequest) {
+	if (!request.features.includes("orders")) return "";
+	return `
+- You can prepare orders that Jupiter fills while the user is away: a DCA (propose_dca) and a limit buy when a price goes below or above a level (propose_limit_order, for "buy the dip at", "buy if it breaks"). Use them when the user wants something bought on its own; a routine only alerts. The user reviews the order and signs one deposit into their Jupiter vault, where the funds wait until it fills, ends or they cancel it. Say that in one sentence.
+- An order needs the amount, what to pay with, and the schedule or price level. Ask for any the user did not give. Jupiter needs at least $10 per order or per DCA round. Never prepare an order the user did not ask for.`;
+}
+
 function watchRules(request: AgentRequest) {
 	if (!request.features.includes("watch"))
-		return `- Routines can watch only: a fixed USD price level, a wallet's SOL moves above a size, new pools by liquidity, volume, age and name, and a scheduled briefing. For a percent move ("if it drops 15%"), look up the price now, work out the level and call price_alert with it, and say which level you used. For anything else (liquidity, volume spikes, holder changes, several conditions at once, buying automatically) say plainly it cannot be watched yet and offer the closest thing you can set. For recurring buys (DCA), the closest thing is a reminder briefing at their cadence that quotes the buy, which they sign each time. Never set a routine that watches something other than what the user asked.`;
+		return `- Routines can watch only: a fixed USD price level, a wallet's SOL moves above a size, new pools by liquidity, volume, age and name, and a scheduled briefing. For a percent move ("if it drops 15%"), look up the price now, work out the level and call price_alert with it, and say which level you used. For anything else (liquidity, volume spikes, holder changes, several conditions at once, buying automatically) say plainly it cannot be watched yet and offer the closest thing you can set. ${dcaRule(request)} Never set a routine that watches something other than what the user asked.`;
 	return `- Routines can watch: a token's price, percent moves over 5m, 1h, 6h or 24h, volume, volume spikes against normal, liquidity (a level, or a percent change from now), market cap and buy pressure, up to three of these at once (watch_token); a fixed USD price level alone (price_alert); what a wallet buys or sells, above a size (watch_trades); a wallet against a target mix of tokens (watch_drift); a wallet's plain SOL transfers above a size (watch_wallet); new pools by liquidity, volume, age and name (watch_launches); and a scheduled briefing.
 - To follow or copy a wallet, or hear what it buys or sells, use watch_trades, with the size the user gave in SOL or USD. watch_wallet is only for SOL transfers in and out. For a target mix ("keep me at 60% SOL, 40% USDC"), look up every non-SOL, non-USDC token, then use watch_drift with the user's percentages and band; if they gave no percentages, ask. If the wallet is already off target, still set it and say it will alert on its first check. When the user only wants to hear if it drifted, even with a time ("every day check if it drifted"), use watch_drift: it alerts when it matters instead of every day. A briefing is for a regular report they want either way.
 - For one fixed price level, use price_alert. For a percent move from the current price ("if it drops 15%"), look up the price now, work out the level and call price_alert with it, and say which level you used. For anything else about a token use watch_token with exactly the conditions the user gave, all of which must hold together. A liquidity drop by a percent or a fraction ("falls by half") is liquidity_change_since_start, not a fixed level. Set explain only when the user wants to know why a move happened or whether it matters. Set repeat false only when they want a single alert.
 - A vague watch ("if it pumps", "if something unusual happens", "if it gets risky") has no level: ask which signal and how big, offering concrete conditions.
-- Routines cannot watch holder counts or buy anything automatically. Say so plainly and offer the closest thing you can set. For recurring buys (DCA), the closest thing is a reminder briefing at their cadence that quotes the buy, which they sign each time. Never set a routine that watches something other than what the user asked.`;
+- Routines cannot watch holder counts, and a routine never buys anything: it alerts. Say so plainly and offer the closest thing you can set. ${dcaRule(request)} Never set a routine that watches something other than what the user asked.`;
 }
 
 function ask(request: AgentRequest) {
@@ -306,6 +320,7 @@ export async function runAgentTask(
 			handoffs,
 			routines: options.routines,
 			watch: input.features.includes("watch"),
+			orders: input.features.includes("orders"),
 		}),
 		confirm: input.features.includes("confirm"),
 		ctx,
@@ -395,7 +410,7 @@ export async function runAgentTask(
 				const setUp =
 					context.routines.create.length ||
 					context.routines.propose.length ||
-					context.actions.some((action) => action.type === "swap" || action.type === "send");
+					context.actions.some((action) => action.type !== "open");
 				if (
 					context.allowed.has("ask_user") &&
 					!nudged &&

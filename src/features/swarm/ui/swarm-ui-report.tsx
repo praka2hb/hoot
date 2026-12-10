@@ -28,6 +28,8 @@ function actionLabel(action: BotAction) {
       return `Send ${action.amountSol} SOL`
     case 'reply':
       return action.text
+    case 'order':
+      return action.kind === 'dca' ? `Review DCA into ${action.outputSymbol}` : `Review ${action.outputSymbol} order`
     case 'routine':
       return `Turn on: ${action.routine.title.length > 34 ? `${action.routine.title.slice(0, 33)}…` : action.routine.title}`
   }
@@ -39,7 +41,7 @@ function thoughtLabel(ms: number) {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
 }
 
-const isPrimary = (action: BotAction) => action.type === 'swap' || action.type === 'send'
+const isPrimary = (action: BotAction) => action.type === 'swap' || action.type === 'send' || action.type === 'order'
 
 /** The buttons under a message. Money moves stand out; answers and Turn on are quieter pills. */
 function Actions({

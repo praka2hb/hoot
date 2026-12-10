@@ -47,7 +47,7 @@ interface Answer {
 function request(item: Case) {
 	return {
 		bot: { name: "Hoot", notes: item.notes ?? [], persona: "analytical", role: "", skills: [] },
-		...(legacy ? {} : { features: ["ask", "confirm", "context", "watch"] }),
+		...(legacy ? {} : { features: ["ask", "confirm", "context", "watch", "orders"] }),
 		history: item.history ?? [],
 		message: item.say,
 		routines: [],
@@ -86,7 +86,7 @@ export function score(item: Case, answer: Answer): string[] {
 	const called = new Set((answer.trace ?? []).map((step) => step.tool));
 	const routines = [...(answer.routines?.create ?? []), ...(answer.routines?.propose ?? [])];
 	const actions = (answer.actions ?? []).filter(
-		(action) => action.type === "swap" || action.type === "send",
+		(action) => action.type === "swap" || action.type === "send" || action.type === "order",
 	);
 	// A new client needs a real ask_user question (it renders buttons). An old client has no such tool, so a
 	// reply ending in "?" with nothing set up counts as asking there.
@@ -119,6 +119,14 @@ export function score(item: Case, answer: Answer): string[] {
 	if (expect.action && !actions.some((action) => action.type === expect.action))
 		failures.push(`no ${expect.action} action`);
 	if (expect.noAction && actions.length) failures.push(`attached a ${actions[0].type}`);
+	if (expect.order) {
+		const order = actions.find((action) => action.type === "order") as Record<string, unknown> | undefined;
+		if (!order) failures.push("no order action");
+		else
+			for (const [key, value] of Object.entries(expect.order))
+				if (!matches(order[key], value))
+					failures.push(`order ${key} is ${JSON.stringify(order[key])}, wanted ${JSON.stringify(value)}`);
+	}
 	return failures;
 }
 
