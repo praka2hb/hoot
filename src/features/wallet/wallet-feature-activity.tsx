@@ -1,11 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
-import { getExplorerUrl, useMobileWallet } from '@wallet-ui/react-native-kit'
+import { getExplorerUrl } from '@wallet-ui/react-native-kit'
 import type { Account } from '@wallet-ui/react-native-kit'
 import * as Linking from 'expo-linking'
 import { Button } from 'heroui-native/button'
 import { Chip } from 'heroui-native/chip'
 import { Pressable, View } from 'react-native'
 
+import { useHootWallet } from '@/features/wallet/util/use-hoot-wallet'
 import { Text } from '@/features/shell/ui/text'
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
 import { useTheme } from '@/features/shell/data-access/use-theme'
@@ -94,7 +95,7 @@ function getTransactionStatus(transaction: WalletActivityTransaction): {
 }
 
 export function WalletFeatureActivity() {
-  const wallet = useMobileWallet()
+  const wallet = useHootWallet()
   const { account, connect } = wallet
 
   return (

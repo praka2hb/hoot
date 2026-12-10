@@ -1,10 +1,10 @@
 import type { Transaction } from '@solana/kit'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { Button } from 'heroui-native/button'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 
+import { useHootWallet } from '@/features/wallet/util/use-hoot-wallet'
 import { Text } from '@/features/shell/ui/text'
 import { fmtAmount, short } from '@/features/swarm/data-access/format'
 import {
@@ -12,6 +12,7 @@ import {
   hasOrderSession,
   listOpenOrders,
   type OpenOrder,
+  restoreOrderSession,
   signInToOrders,
 } from '@/features/swarm/data-access/jupiter-orders'
 import { ORDER_INPUTS } from '@/features/swarm/data-access/swarm-types'
@@ -37,10 +38,14 @@ function summary(order: OpenOrder) {
 }
 
 export function SwarmFeatureOrders() {
-  const { account, connect, signMessages, signTransactions } = useMobileWallet()
+  const { account, connect, signMessages, signTransactions } = useHootWallet()
   const queryClient = useQueryClient()
   const wallet = account?.address
   const [token, setToken] = useState<string | null>(null)
+  // A sign-in from earlier (kept in secure storage) means no wallet prompt to see your orders.
+  useEffect(() => {
+    if (wallet) void restoreOrderSession(wallet).then((saved) => saved && setToken(saved))
+  }, [wallet])
   const signTransaction = async (transaction: Transaction) =>
     (await signTransactions(transaction as Parameters<typeof signTransactions>[0])) as unknown as Transaction
 

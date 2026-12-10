@@ -1,6 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useStore } from '@nanostores/react'
-import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import * as Linking from 'expo-linking'
 import { useRouter } from 'expo-router'
 import { type ComponentRef, useEffect, useRef, useState } from 'react'
@@ -8,6 +7,7 @@ import { KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native'
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { useHootWallet } from '@/features/wallet/util/use-hoot-wallet'
 import { Text, TextInput } from '@/features/shell/ui/text'
 import { haptic } from '@/features/shell/data-access/haptic'
 import { useTheme } from '@/features/shell/data-access/use-theme'
@@ -35,7 +35,7 @@ const WORKING: Record<BotKind, string> = {
 
 export function SwarmFeatureBot({ draft, id }: { draft?: string; id: string }) {
   const router = useRouter()
-  const { account } = useMobileWallet()
+  const { account } = useHootWallet()
   const { backgroundColor, foregroundColor, glass, mutedColor } = useTheme()
   const insets = useSafeAreaInsets()
   const bot = useStore($bots).find((item) => item.id === id)

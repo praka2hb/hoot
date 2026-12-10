@@ -1,11 +1,11 @@
 import { address } from '@solana/kit'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import type { SolanaClusterId } from '@wallet-ui/react-native-kit'
 import { Button } from 'heroui-native/button'
 import { useState } from 'react'
 import { Linking, Pressable, ScrollView, View } from 'react-native'
 
+import { useHootWallet } from '@/features/wallet/util/use-hoot-wallet'
 import { Text, TextInput } from '@/features/shell/ui/text'
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
 import { useTheme } from '@/features/shell/data-access/use-theme'
@@ -54,7 +54,7 @@ export function SwarmFeatureSwap({
   side?: 'buy' | 'sell'
   symbol: string
 }) {
-  const { account, connect, getTransactionSigner } = useMobileWallet()
+  const { account, connect, getTransactionSigner } = useHootWallet()
   const { client, cluster, setCluster } = useAppCluster()
   const { mutedColor } = useTheme()
   const [amount, setAmount] = useState(initialAmount && parseSol(initialAmount) ? initialAmount : '0.05')

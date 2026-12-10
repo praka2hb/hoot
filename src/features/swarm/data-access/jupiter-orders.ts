@@ -20,15 +20,66 @@ const SIGNATURE_BYTES = 64
 export type SignMessage = (message: Uint8Array) => Promise<Uint8Array>
 export type SignTransaction = (transaction: Transaction) => Promise<Transaction>
 
-/** The Jupiter sign-in, kept in memory only: never written to storage or logs. */
-let session: { expiresAt: number; token: string; wallet: string } | null = null
+/** One open wallet session: every request in it is approved in the wallet without switching back to Hoot. */
+export interface WalletSession {
+  address: string
+  signMessage: SignMessage
+  signTransaction: SignTransaction
+}
+export type OpenWallet = <T>(work: (session: WalletSession) => Promise<T>) => Promise<T>
+
+interface SignIn {
+  expiresAt: number
+  token: string
+  wallet: string
+}
+
+// The Jupiter sign-in lasts 24h. It is kept in memory and in the phone's secure storage (Android Keystore), never
+// in plain storage or logs. It can view, edit and cancel orders, but it cannot withdraw funds: that always takes
+// a transaction the wallet signs.
+const STORE_KEY = 'hoot.jupiter.signin'
+let signIn: SignIn | null = null
+let restored = false
+
+async function secureStore() {
+  try {
+    return await import('expo-secure-store')
+  } catch {
+    // A build without the native module keeps the sign-in in memory only.
+    return null
+  }
+}
+
+function save(next: SignIn | null) {
+  signIn = next
+  void secureStore().then((store) =>
+    next
+      ? store?.setItemAsync(STORE_KEY, JSON.stringify(next)).catch(() => undefined)
+      : store?.deleteItemAsync(STORE_KEY).catch(() => undefined),
+  )
+}
 
 export function forgetOrderSession() {
-  session = null
+  save(null)
 }
 
 export function hasOrderSession(wallet: string) {
-  return session?.wallet === wallet && session.expiresAt > Date.now()
+  return signIn?.wallet === wallet && signIn.expiresAt > Date.now()
+}
+
+/** The sign-in for this wallet, from memory or secure storage, when one is still valid. */
+export async function restoreOrderSession(wallet: string) {
+  if (!restored) {
+    restored = true
+    const raw = await (await secureStore())?.getItemAsync(STORE_KEY).catch(() => null)
+    try {
+      const stored = raw ? (JSON.parse(raw) as SignIn) : null
+      if (stored?.token && !signIn) signIn = stored
+    } catch {
+      // A damaged entry is ignored and replaced at the next sign-in.
+    }
+  }
+  return hasOrderSession(wallet) ? signIn!.token : null
 }
 
 async function call<T>(path: string, init: { body?: unknown; method?: 'GET' | 'POST'; token?: string } = {}) {
@@ -42,7 +93,7 @@ async function call<T>(path: string, init: { body?: unknown; method?: 'GET' | 'P
   })
   const body = (await response.json().catch(() => null)) as (T & { error?: string; message?: string }) | null
   if (!response.ok || !body) {
-    if (response.status === 401) session = null
+    if (response.status === 401) save(null)
     const message = body?.error || body?.message || `Jupiter answered ${response.status}.`
     throw Object.assign(new Error(friendly(message)), { status: response.status })
   }
@@ -52,18 +103,18 @@ async function call<T>(path: string, init: { body?: unknown; method?: 'GET' | 'P
 function friendly(message: string) {
   if (/at least 10 USD/i.test(message)) return 'Jupiter needs at least $10 per order or per DCA round.'
   if (/Maximum of 10 active/i.test(message)) return 'Jupiter allows 10 open DCA orders per wallet. Cancel one first.'
-  if (/insufficient|not enough/i.test(message)) return 'Not enough balance in your wallet for this deposit and fees.'
+  if (/insufficient|not enough|0x1\b/i.test(message)) return 'Not enough balance in your wallet for this deposit and fees.'
   return message
 }
 
-/** Signs Jupiter's sign-in challenge with the wallet; one wallet prompt, then good for about a day. */
-export async function signInToOrders(wallet: string, signMessage: SignMessage) {
-  if (hasOrderSession(wallet)) return session!.token
-  const { challenge } = await call<{ challenge: string }>('/auth/challenge', {
-    body: { type: 'message', walletPubkey: wallet },
-  })
-  const message = new TextEncoder().encode(challenge)
-  const signed = await signMessage(message)
+function challengeFor(wallet: string) {
+  return call<{ challenge: string }>('/auth/challenge', { body: { type: 'message', walletPubkey: wallet } }).then(
+    (body) => body.challenge,
+  )
+}
+
+async function verify(wallet: string, challenge: string, signMessage: SignMessage) {
+  const signed = await signMessage(new TextEncoder().encode(challenge))
   // Wallets return the bare signature or the message with the signature appended.
   const signature = signed.length === SIGNATURE_BYTES ? signed : signed.slice(-SIGNATURE_BYTES)
   const verified = await call<{ accessToken?: string; token?: string }>('/auth/verify', {
@@ -71,9 +122,14 @@ export async function signInToOrders(wallet: string, signMessage: SignMessage) {
   })
   const token = verified.token ?? verified.accessToken
   if (!token) throw new Error('Jupiter did not sign you in. Try again.')
-  // The token lasts 24h; refresh well before that.
-  session = { expiresAt: Date.now() + 20 * 3_600_000, token, wallet }
+  // The token lasts 24h; sign in again a little before that.
+  save({ expiresAt: Date.now() + 20 * 3_600_000, token, wallet })
   return token
+}
+
+/** Signs Jupiter's sign-in challenge with the wallet. Signing in moves no funds. */
+export async function signInToOrders(wallet: string, signMessage: SignMessage) {
+  return (await restoreOrderSession(wallet)) ?? verify(wallet, await challengeFor(wallet), signMessage)
 }
 
 /** The user's Jupiter vault address, registering one on first use. */
@@ -98,37 +154,34 @@ export function toBaseUnits(amount: number, decimals: number) {
 }
 
 /**
- * Places the order: sign in (if needed), make sure the vault exists, craft the deposit, have the wallet sign it,
- * and hand the signed deposit to Jupiter, which lands it and opens the order in one step.
+ * Places the order in one trip to the wallet: inside a single wallet session it signs in to Jupiter (when needed),
+ * makes sure the vault exists, crafts the deposit and has the wallet sign it. Back in Hoot, the signed deposit
+ * goes to Jupiter, which lands it and opens the order in one step.
  */
-export async function placeOrder({
-  order,
-  signMessage,
-  signTransaction,
-  wallet,
-}: {
-  order: OrderDraft
-  signMessage: SignMessage
-  signTransaction: SignTransaction
-  wallet: string
-}) {
+export async function placeOrder({ openWallet, order, wallet }: { openWallet: OpenWallet; order: OrderDraft; wallet: string }) {
   const input = ORDER_INPUTS[order.inputSymbol]
   if (!input || input.mint !== order.inputMint) throw new Error('This order pays with a token Hoot does not allow.')
-  const token = await signInToOrders(wallet, signMessage)
-  const vault = await ensureVault(token)
   const inputAmount = toBaseUnits(order.inputAmount, input.decimals)
-  const deposit = await call<{ requestId: string; transaction: string }>('/deposit/craft', {
-    body: {
-      amount: inputAmount,
-      inputMint: order.inputMint,
-      orderType: order.kind === 'dca' ? 'dca' : 'price',
-      outputMint: order.outputMint,
-      userAddress: wallet,
-      ...(order.kind === 'limit' ? { orderSubType: 'single' } : {}),
-    },
-    token,
+  // Fetched before the wallet opens, so the wallet waits as little as possible.
+  const saved = await restoreOrderSession(wallet)
+  const challenge = saved ? null : await challengeFor(wallet)
+  const { deposit, depositSignedTx, token, vault } = await openWallet(async (session) => {
+    if (session.address !== wallet) throw new Error('The wallet that opened is not the one connected in Hoot.')
+    const token = saved ?? (await verify(wallet, challenge!, session.signMessage))
+    const vault = await ensureVault(token)
+    const deposit = await call<{ requestId: string; transaction: string }>('/deposit/craft', {
+      body: {
+        amount: inputAmount,
+        inputMint: order.inputMint,
+        orderType: order.kind === 'dca' ? 'dca' : 'price',
+        outputMint: order.outputMint,
+        userAddress: wallet,
+        ...(order.kind === 'limit' ? { orderSubType: 'single' } : {}),
+      },
+      token,
+    })
+    return { deposit, depositSignedTx: await signBase64(deposit.transaction, session.signTransaction), token, vault }
   })
-  const depositSignedTx = await signBase64(deposit.transaction, signTransaction)
   const common = {
     depositRequestId: deposit.requestId,
     depositSignedTx,

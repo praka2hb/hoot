@@ -13,6 +13,7 @@ import { useSwarmEngine } from '@/features/swarm/data-access/swarm-engine'
 import { $bots } from '@/features/swarm/data-access/swarm-store'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiTabBar } from '@/features/shell/ui/shell-ui-tab-bar'
+import { initSeekerWallet } from '@/features/wallet/data-access/seeker-wallet'
 
 export default function Layout() {
   return (
@@ -47,6 +48,8 @@ function useRoutines() {
   const response = Notifications.useLastNotificationResponse()
 
   useEffect(() => {
+    // On a Seeker, connect through the device's own wallet (Seeker Connect).
+    void initSeekerWallet()
     void pullInbox()
     scheduleSync()
     const bots = $bots.listen(() => scheduleSync())

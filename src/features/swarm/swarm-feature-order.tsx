@@ -1,11 +1,10 @@
-import type { Transaction } from '@solana/kit'
 import { useMutation } from '@tanstack/react-query'
-import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import type { SolanaClusterId } from '@wallet-ui/react-native-kit'
 import { router } from 'expo-router'
 import { Button } from 'heroui-native/button'
 import { Linking, ScrollView, View } from 'react-native'
 
+import { useHootWallet } from '@/features/wallet/util/use-hoot-wallet'
 import { Text } from '@/features/shell/ui/text'
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
 import { fmtAmount, short } from '@/features/swarm/data-access/format'
@@ -99,20 +98,14 @@ function watchOrder(
 }
 
 export function SwarmFeatureOrder({ botId, order }: { botId?: string; order: OrderDraft }) {
-  const { account, connect, signMessages, signTransactions } = useMobileWallet()
+  const { account, connect, openWallet } = useHootWallet()
   const { cluster, setCluster } = useAppCluster()
   const onMainnet = cluster.id === MAINNET
 
   const place = useMutation({
     mutationFn: async () => {
       if (!account) throw new Error('Connect a wallet first.')
-      return placeOrder({
-        order,
-        signMessage: async (message) => (await signMessages(message)) as Uint8Array,
-        signTransaction: async (transaction) =>
-          (await signTransactions(transaction as Parameters<typeof signTransactions>[0])) as unknown as Transaction,
-        wallet: account.address,
-      })
+      return placeOrder({ openWallet, order, wallet: account.address })
     },
     onSuccess: (result) => {
       if (!botId || !account) return
@@ -204,7 +197,7 @@ export function SwarmFeatureOrder({ botId, order }: { botId?: string; order: Ord
       )}
 
       <Text className="text-center text-xs leading-5 text-muted">
-        Orders by Jupiter. The first order asks your wallet to sign in to Jupiter, then to approve the deposit. Not
+        Orders by Jupiter. Your wallet opens once: approve the Jupiter sign-in (first time only) and the deposit. Not
         financial advice.
       </Text>
     </ScrollView>

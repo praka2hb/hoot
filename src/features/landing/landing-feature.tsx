@@ -1,5 +1,4 @@
 import { useStore } from '@nanostores/react'
-import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { useCallback, useEffect, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import Animated, {
@@ -20,6 +19,7 @@ import { $landingDismissed } from '@/features/landing/data-access/landing-store'
 import { LandingUiOwl } from '@/features/landing/ui/landing-ui-owl'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiPress } from '@/features/shell/ui/shell-ui-press'
+import { useHootWallet } from '@/features/wallet/util/use-hoot-wallet'
 import { Text } from '@/features/shell/ui/text'
 import { WalletUiConnectButton } from '@/features/wallet/ui/wallet-ui-connect-button'
 
@@ -27,7 +27,7 @@ let openingSeen = false
 const OPENING_MS = 2400
 
 export function LandingFeature() {
-  const { account, connect } = useMobileWallet()
+  const { account, connect } = useHootWallet()
   const dismissed = useStore($landingDismissed)
   if (account || dismissed) return null
   return <LandingScreen connect={connect} />

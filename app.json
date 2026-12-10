@@ -7,7 +7,9 @@
         "foregroundImage": "./assets/images/hoot/adaptive.png",
         "monochromeImage": "./assets/images/hoot/themed.png"
       },
-      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
       "googleServicesFile": "./google-services.json",
       "package": "com.prakash.hoot",
       "predictiveBackGestureEnabled": false
@@ -84,7 +86,8 @@
             ]
           }
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "scheme": "hoot",
     "slug": "hoot",

@@ -1,11 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useStore } from '@nanostores/react'
-import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { useRouter } from 'expo-router'
 import { Alert, Image, ScrollView, Share, View } from 'react-native'
 import Animated, { FadeInDown } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { useHootWallet } from '@/features/wallet/util/use-hoot-wallet'
 import { Text } from '@/features/shell/ui/text'
 import { ShellUiBlurScreen } from '@/features/shell/ui/shell-ui-blur-screen'
 import { ShellUiHeading } from '@/features/shell/ui/shell-ui-heading'
@@ -59,7 +59,7 @@ export function SwarmFeatureHome() {
   const unreadTotal = useStore($unreadTotal)
   const now = useNow()
 
-  const { account, connect } = useMobileWallet()
+  const { account, connect } = useHootWallet()
   const worth = useWalletWorth(account?.address)
   // Split so the cents can be shown quieter than the dollars.
   const [whole, fraction] = (worth.data ?? 0)

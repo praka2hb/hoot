@@ -16,7 +16,6 @@ import {
   type TransactionSendingSigner,
 } from '@solana/kit'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import type { SolanaClusterId } from '@wallet-ui/react-native-kit'
 import { Button } from 'heroui-native/button'
 import { useState } from 'react'
@@ -25,6 +24,7 @@ import { Linking, ScrollView, View } from 'react-native'
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
 import type { SolanaClient } from '@/features/cluster/data-access/create-solana-client'
 import { useTheme } from '@/features/shell/data-access/use-theme'
+import { useHootWallet } from '@/features/wallet/util/use-hoot-wallet'
 import { Text, TextInput } from '@/features/shell/ui/text'
 import { SOL_RESERVE_LAMPORTS } from '@/features/swarm/data-access/execute-swap'
 import { fmtAmount, short } from '@/features/swarm/data-access/format'
@@ -92,7 +92,7 @@ async function sendSol({
  * shown in full here, the amount can be changed, and the wallet shows the transfer again before signing.
  */
 export function SwarmFeatureSend({ botId, initialAmount, to }: { botId?: string; initialAmount: string; to: string }) {
-  const { account, connect, getTransactionSigner } = useMobileWallet()
+  const { account, connect, getTransactionSigner } = useHootWallet()
   const { client, cluster, setCluster } = useAppCluster()
   const { mutedColor } = useTheme()
   const [amount, setAmount] = useState(parseSol(initialAmount) ? initialAmount : '')

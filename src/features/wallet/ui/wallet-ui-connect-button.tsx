@@ -1,10 +1,14 @@
+import { useStore } from '@nanostores/react'
+import { SeekerConnectButton } from '@solana-mobile/seeker-connect-react-native'
 import { useToast } from 'heroui-native/toast'
 import type { PropsWithChildren } from 'react'
+import { useColorScheme } from 'react-native'
 
 import { Text } from '@/features/shell/ui/text'
 import { ShellUiPress } from '@/features/shell/ui/shell-ui-press'
 
 import { formatError } from '@/features/wallet/util/format-error'
+import { $seekerAvailable } from '@/features/wallet/data-access/seeker-wallet'
 
 const WALLET_CONNECT_TOAST_ID = 'wallet-connect-error'
 
@@ -71,6 +75,19 @@ export function WalletUiConnectButton({
         variant: isCanceled ? 'warning' : 'danger',
       })
     }
+  }
+
+  const seeker = useStore($seekerAvailable)
+  const scheme = useColorScheme()
+  if (seeker && !secondary) {
+    // On a Seeker, the device's own "Connect with Seeker" button, drawn natively.
+    return (
+      <SeekerConnectButton
+        onPress={() => void handleConnect()}
+        style={{ alignSelf: 'stretch', height: 56 }}
+        theme={scheme === 'dark' ? 'dark' : 'light'}
+      />
+    )
   }
 
   return (

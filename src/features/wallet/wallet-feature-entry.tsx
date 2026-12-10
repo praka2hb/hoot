@@ -1,4 +1,4 @@
-import { useMobileWallet } from '@wallet-ui/react-native-kit'
+import { useHootWallet } from '@/features/wallet/util/use-hoot-wallet'
 import { ScrollView, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -12,7 +12,7 @@ import { WalletFeatureConnected } from '@/features/wallet/wallet-feature-connect
 const WALLET_COLORS = ['#8B5CF6', '#3B82F6']
 
 export function WalletFeatureEntry() {
-  const wallet = useMobileWallet()
+  const wallet = useHootWallet()
   const { account, connect } = wallet
   const insets = useSafeAreaInsets()
 
