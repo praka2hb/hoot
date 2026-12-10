@@ -73,6 +73,23 @@ export type RoutineSpec =
       bandPct: number
       cooldownMinutes: number
     }
+  /** Alerts for one Jupiter order the user placed: fills, DCA buys and refunds. Ends with the order. */
+  | {
+      type: 'order'
+      wallet: string
+      vault: string
+      orderId: string
+      kind: 'dca' | 'limit'
+      inputMint: string
+      inputSymbol: string
+      outputMint: string
+      outputSymbol: string
+      rounds?: number
+      intervalSeconds?: number
+      triggerCondition?: 'above' | 'below'
+      triggerPriceUsd?: number
+      endsAt: number
+    }
 
 export interface BotRoutine {
   id: string

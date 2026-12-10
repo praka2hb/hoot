@@ -76,12 +76,13 @@ export async function signInToOrders(wallet: string, signMessage: SignMessage) {
   return token
 }
 
+/** The user's Jupiter vault address, registering one on first use. */
 async function ensureVault(token: string) {
   try {
-    await call('/vault', { token })
+    return (await call<{ vaultPubkey: string }>('/vault', { token })).vaultPubkey
   } catch (error) {
     if ((error as { status?: number }).status !== 404) throw error
-    await call('/vault/register', { token })
+    return (await call<{ vaultPubkey: string }>('/vault/register', { token })).vaultPubkey
   }
 }
 
@@ -114,7 +115,7 @@ export async function placeOrder({
   const input = ORDER_INPUTS[order.inputSymbol]
   if (!input || input.mint !== order.inputMint) throw new Error('This order pays with a token Hoot does not allow.')
   const token = await signInToOrders(wallet, signMessage)
-  await ensureVault(token)
+  const vault = await ensureVault(token)
   const inputAmount = toBaseUnits(order.inputAmount, input.decimals)
   const deposit = await call<{ requestId: string; transaction: string }>('/deposit/craft', {
     body: {
@@ -137,7 +138,7 @@ export async function placeOrder({
     userPubkey: wallet,
   }
   if (order.kind === 'dca') {
-    return call<{ id: string; txSignature: string }>('/orders/dca', {
+    const placed = await call<{ id: string; txSignature: string }>('/orders/dca', {
       body: {
         ...common,
         intervalSeconds: order.intervalSeconds,
@@ -146,11 +147,13 @@ export async function placeOrder({
       },
       token,
     })
+    return { ...placed, endsAt: Date.now() + (order.rounds ?? 2) * (order.intervalSeconds ?? 0) * 1000, vault }
   }
-  return call<{ id: string; txSignature: string }>('/orders/price', {
+  const expiresAt = Date.now() + (order.expiresDays ?? 30) * 86_400_000
+  const placed = await call<{ id: string; txSignature: string }>('/orders/price', {
     body: {
       ...common,
-      expiresAt: Date.now() + (order.expiresDays ?? 30) * 86_400_000,
+      expiresAt,
       orderType: 'single',
       triggerCondition: order.triggerCondition,
       triggerMint: order.outputMint,
@@ -160,6 +163,7 @@ export async function placeOrder({
     },
     token,
   })
+  return { ...placed, endsAt: expiresAt, vault }
 }
 
 export interface OpenOrder {

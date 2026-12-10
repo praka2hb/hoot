@@ -5,6 +5,8 @@ import { sanitizeIntent } from "../src/interpret.ts";
 import { sanitizeDesign } from "../src/design.ts";
 import { describeSpec, nextRunAt, sanitizeSpec, type Routine, type RoutineSpec } from "../src/routine-spec.ts";
 import { evaluateWatch } from "../src/watch.ts";
+import { evaluateOrder, parseVaultEvents } from "../src/order-watch.ts";
+import type { OrderWatch } from "../src/routine-spec.ts";
 import { evaluateDrift, parseTrades, pickTrades, rebalanceActions } from "../src/wallet-watch.ts";
 import { runTool, toolsFor, type AgentAction, type Handoff } from "../src/tools.ts";
 import { parseAgentRequest } from "../src/agent.ts";
@@ -957,5 +959,100 @@ describe("jupiter orders", () => {
 			404,
 		);
 		expect((await SELF.fetch("https://hoot.test/jup/trigger/vault", { method: "DELETE" })).status).toBe(404);
+	});
+});
+
+describe("order alerts", () => {
+	// Real transactions of a Jupiter vault (trimmed), newest first as Helius returns them.
+	const VAULT = "66xK9AE6oFpGAyn9eCWE3LtYwUZKkeUxbfjFSNmFnkBo";
+	const USER = "8gs8rXavMQRqoAoMhCfo79r2wndgSn93FLSWErdHp82n";
+	const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+	const TOKEN = "3ZLekZYq2qkZiSpnSvabjit34tUkjSwD1JFuW9as9wBG";
+	const t = (from: string, to: string, mint: string, raw: number, decimals: number) => ({
+		decimals,
+		fromUserAccount: from,
+		mint,
+		rawTokenAmount: raw,
+		toUserAccount: to,
+	});
+	const cancelRow = {
+		parsed: {
+			feePayer: USER,
+			nativeTransfers: [{ amount: 754_475, fromUserAccount: "2422LSbG8Y3LtKQGGJRk8u4xDEVZE495D91FfdMua822", toUserAccount: USER }],
+			tokenTransfers: [t(VAULT, USER, USDC, 11_000_000, 6)],
+			transactionStatus: "OK",
+		},
+		signature: "cancel",
+	};
+	const fillRow = {
+		parsed: {
+			feePayer: "gasCZBUg3Bh3Cakv5mAWQxkgAeRSEqn6ThD9Gnppih4",
+			tokenTransfers: [
+				t(VAULT, "9yE49sMheNg9Jia9eokPiEgG7suBgD1crLJoN4tn2Y8u", TOKEN, 2_117_515_198, 9),
+				t("9yE49sMheNg9Jia9eokPiEgG7suBgD1crLJoN4tn2Y8u", VAULT, USDC, 7_593_843, 6),
+				t(VAULT, "FXetFeCdbzdoQQdyxhDcjH29VUjyA2pj2FZZhV7xgw8f", TOKEN, 759_152_644, 9),
+				t("FXetFeCdbzdoQQdyxhDcjH29VUjyA2pj2FZZhV7xgw8f", VAULT, USDC, 2_723_161, 6),
+				t(VAULT, "DSN3j1ykL3obAVNv7ZX49VsFCPe4LqzxHnmtLiPwY6xg", USDC, 25_792, 6),
+				t(VAULT, USER, USDC, 10_291_212, 6),
+			],
+			transactionStatus: "OK",
+		},
+		signature: "fill",
+	};
+	const spec = (over: Partial<OrderWatch> = {}): OrderWatch => ({
+		endsAt: Date.UTC(2027, 0, 1),
+		inputMint: TOKEN,
+		inputSymbol: "TKN",
+		kind: "limit",
+		orderId: "019f02b5-0400",
+		outputMint: USDC,
+		outputSymbol: "USDC",
+		vault: VAULT,
+		wallet: USER,
+		...over,
+	});
+	const now = Date.UTC(2026, 11, 10);
+
+	it("reads a fill, with what the vault spent, from the vault's transactions", () => {
+		const [event] = parseVaultEvents([fillRow], spec());
+		expect(event).toMatchObject({ kind: "fill", signature: "fill" });
+		expect(event.amount).toBeCloseTo(10.291212);
+		expect(event.spent).toBeCloseTo(2.876667842);
+		const result = evaluateOrder(spec(), [event], {}, now);
+		expect(result).toMatchObject({ done: true, fire: true });
+		expect(result.lines[0]).toContain("bought 10.29 USDC for 2.88 TKN");
+	});
+
+	it("stays quiet on a cancel the user signed, but alerts on an expiry refund", () => {
+		const paid = spec({ inputMint: USDC, inputSymbol: "USDC", outputMint: TOKEN, outputSymbol: "TKN" });
+		const [cancel] = parseVaultEvents([cancelRow], paid);
+		expect(cancel).toMatchObject({ amount: 11, kind: "cancel" });
+		expect(evaluateOrder(paid, [cancel], {}, now)).toMatchObject({ done: true, fire: false });
+		const refundRow = { ...cancelRow, parsed: { ...cancelRow.parsed, feePayer: "Jupiter111111111111111111111111111111111111" } };
+		const [refund] = parseVaultEvents([refundRow], paid);
+		const result = evaluateOrder(paid, [refund], {}, now);
+		expect(result).toMatchObject({ done: true, fire: true });
+		expect(result.lines[0]).toContain("11 USDC came back");
+	});
+
+	it("alerts a fast DCA only on its first and last buy", () => {
+		const dca = spec({ intervalSeconds: 3600, kind: "dca", rounds: 3 });
+		const fill = { amount: 5, kind: "fill" as const, signature: "x", spent: 1 };
+		const first = evaluateOrder(dca, [fill], {}, now);
+		expect(first).toMatchObject({ done: false, fire: true, state: { fills: 1 } });
+		const second = evaluateOrder(dca, [fill], first.state, now);
+		expect(second).toMatchObject({ done: false, fire: false, state: { fills: 2 } });
+		const third = evaluateOrder(dca, [fill], second.state, now);
+		expect(third).toMatchObject({ done: true, fire: true });
+		expect(third.lines[0]).toContain("All buys are done");
+	});
+
+	it("only accepts order watches that pay with SOL, USDC or USDT, and names them plainly", () => {
+		expect(typeof sanitizeSpec({ ...spec(), type: "order" })).toBe("string");
+		const ok = sanitizeSpec({
+			...spec({ inputMint: USDC, inputSymbol: "USDC", outputMint: TOKEN, outputSymbol: "JUP", triggerPriceUsd: 0.5 }),
+			type: "order",
+		});
+		expect(describeSpec(ok as RoutineSpec)).toBe("Jupiter order: buy JUP below $0.5");
 	});
 });

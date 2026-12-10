@@ -23,6 +23,7 @@ import {
 	type RoutineSpec,
 } from "./routine-spec.ts";
 import { rpcUrl, secrets, upstreamFor, USER_AGENT } from "./upstream.ts";
+import { evaluateOrder, type OrderState, parseVaultEvents } from "./order-watch.ts";
 import { evaluateWatch, loadTokenMetrics, type TokenMetrics, type WatchState } from "./watch.ts";
 import {
 	evaluateDrift,
@@ -915,7 +916,36 @@ async function runOne(row: RoutineRow, shared: Shared, ctx: ExecutionContext): P
 			return checkTrades(spec, state, shared);
 		case "drift":
 			return checkDrift(spec, state, shared);
+		case "order":
+			return checkOrder(spec, state);
 	}
+}
+
+async function checkOrder(
+	spec: Extract<RoutineSpec, { type: "order" }>,
+	state: Record<string, unknown>,
+): Promise<Outcome> {
+	// The vault, not the wallet: a token sent into an existing account never lists the wallet itself.
+	const { first, next, rows } = await readNewTransactions(spec.vault, state);
+	const result = evaluateOrder(spec, first ? [] : parseVaultEvents(rows, spec), state as OrderState, Date.now());
+	const kept = { ...result.state, ...next };
+	if (!result.fire) return { done: result.done, state: kept, status: first ? "Watching your order" : result.status };
+	return {
+		delivery: {
+			actions: [
+				{ label: "Open in Solscan", type: "open", url: `https://solscan.io/account/${spec.wallet}` },
+			],
+			body: result.lines.join("\n"),
+			facts: [
+				{ label: "Order", value: describeSpec(spec) },
+				...(spec.kind === "dca" ? [{ label: "Buys done", value: `${result.state.fills} of ${spec.rounds}` }] : []),
+			],
+			title: result.lines.length === 1 ? result.lines[0].split(":")[0] : `${spec.outputSymbol} order update`,
+		},
+		done: result.done,
+		state: kept,
+		status: result.status,
+	};
 }
 
 /** The bot's name, for the push title. */

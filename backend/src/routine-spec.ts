@@ -80,7 +80,30 @@ export type RoutineSpec =
 			targets: DriftTarget[];
 			bandPct: number;
 			cooldownMinutes: number;
-	  };
+	  }
+	/**
+	 * One Jupiter order the user placed. Watches the order's vault for the tokens Jupiter delivers to the wallet,
+	 * and turns itself off when the order is done, cancelled or refunded. Created by the app, never by a bot.
+	 */
+	| ({ type: "order" } & OrderWatch);
+
+export interface OrderWatch {
+	wallet: string;
+	/** The user's Jupiter vault: every fill and refund is signed by it. */
+	vault: string;
+	orderId: string;
+	kind: "dca" | "limit";
+	inputMint: string;
+	inputSymbol: string;
+	outputMint: string;
+	outputSymbol: string;
+	rounds?: number;
+	intervalSeconds?: number;
+	triggerCondition?: "above" | "below";
+	triggerPriceUsd?: number;
+	/** When the order should be over (expiry, or the last DCA round), in ms. Checked a day past it, then off. */
+	endsAt: number;
+}
 
 export interface DriftTarget {
 	mint: string;
@@ -116,6 +139,7 @@ export const LIMITS = {
 export const INTERVAL_SEC = {
 	drift: 900,
 	launches: 180,
+	order: 120,
 	price: 60,
 	trades: 120,
 	wallet: 120,
@@ -206,6 +230,47 @@ export function sanitizeSpec(raw: unknown): RoutineSpec | string {
 				repeat: input.repeat !== false,
 				symbol,
 				type: "watch",
+			};
+		}
+		case "order": {
+			const wallet = str(input.wallet, 44);
+			const vault = str(input.vault, 44);
+			const inputMint = str(input.inputMint, 44);
+			const outputMint = str(input.outputMint, 44);
+			if (![wallet, vault, inputMint, outputMint].every((value) => ADDRESS.test(value)))
+				return "An order watch needs wallet, vault and mint addresses.";
+			if (![SOL_MINT, USDC_MINT, USDT_MINT].includes(inputMint)) return "Orders pay with SOL, USDC or USDT.";
+			const orderId = str(input.orderId, 64);
+			if (!/^[A-Za-z0-9-]{8,64}$/.test(orderId)) return "orderId is not valid.";
+			const endsAt = num(input.endsAt);
+			if (endsAt === undefined || endsAt < 1.7e12 || endsAt > Date.now() + 2 * 365 * 86_400_000)
+				return "endsAt is out of range.";
+			const kind: "dca" | "limit" = input.kind === "dca" ? "dca" : "limit";
+			const symbol = (value: unknown) => str(value, 16).replace(/[^\p{L}\p{N}$._-]/gu, "") || "token";
+			const base = {
+				endsAt,
+				inputMint,
+				inputSymbol: symbol(input.inputSymbol),
+				kind,
+				orderId,
+				outputMint,
+				outputSymbol: symbol(input.outputSymbol),
+				type: "order" as const,
+				vault,
+				wallet,
+			};
+			if (kind === "dca") {
+				const rounds = num(input.rounds);
+				const intervalSeconds = num(input.intervalSeconds);
+				if (!rounds || rounds < 2 || rounds > 1000 || !intervalSeconds || intervalSeconds < 60)
+					return "A DCA watch needs rounds and intervalSeconds.";
+				return { ...base, intervalSeconds: Math.round(intervalSeconds), rounds: Math.round(rounds) };
+			}
+			const price = num(input.triggerPriceUsd);
+			return {
+				...base,
+				triggerCondition: input.triggerCondition === "above" ? "above" : "below",
+				...(price && price > 0 ? { triggerPriceUsd: price } : {}),
 			};
 		}
 		case "trades": {
@@ -325,6 +390,10 @@ export function describeSpec(spec: RoutineSpec) {
 			const size = spec.minSol !== undefined ? `${spec.minSol} SOL` : usd(spec.minUsd ?? 0);
 			return `Wallet ${short(spec.wallet)} ${verb}${spec.newOnly ? " a new token" : ""} ≥ ${size}`;
 		}
+		case "order":
+			return spec.kind === "dca"
+				? `Jupiter DCA into ${spec.outputSymbol}: ${spec.rounds} buys`
+				: `Jupiter order: buy ${spec.outputSymbol} ${spec.triggerCondition ?? "below"}${spec.triggerPriceUsd ? ` $${spec.triggerPriceUsd}` : ""}`;
 		case "drift":
 			return `Wallet ${short(spec.wallet)} off ${spec.targets.map((t) => `${t.percent}% ${t.symbol}`).join(" / ")} by > ${spec.bandPct} pts`;
 	}

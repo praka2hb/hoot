@@ -10,7 +10,8 @@ import { Text } from '@/features/shell/ui/text'
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
 import { fmtAmount, short } from '@/features/swarm/data-access/format'
 import { placeOrder } from '@/features/swarm/data-access/jupiter-orders'
-import { addMessage } from '@/features/swarm/data-access/swarm-store'
+import { $routineStatus, applyRoutineChanges } from '@/features/swarm/data-access/routines'
+import { $bots, addMessage } from '@/features/swarm/data-access/swarm-store'
 import type { OrderDraft } from '@/features/swarm/data-access/swarm-types'
 import { WalletUiConnectButton } from '@/features/wallet/ui/wallet-ui-connect-button'
 import { formatError } from '@/features/wallet/util/format-error'
@@ -45,6 +46,58 @@ export function describeOrder(order: OrderDraft) {
   return `Buy ${order.outputSymbol} with ${fmtAmount(order.inputAmount)} ${order.inputSymbol} when it goes ${order.triggerCondition} $${order.triggerPriceUsd}`
 }
 
+/** A phone can have this many routines in all; the backend refuses more. */
+const ROUTINES_PER_PHONE = 10
+
+/** Turns on alerts for a placed order on the bot that prepared it. False when the phone has no room. */
+function watchOrder(
+  botId: string,
+  order: OrderDraft,
+  placed: { id: string; endsAt: number; vault: string; wallet: string },
+) {
+  // Order watches the backend has finished, or whose order is long over, make room first.
+  const status = $routineStatus.get()
+  for (const bot of $bots.get()) {
+    const finished = (bot.routines ?? [])
+      .filter(
+        (routine) =>
+          routine.spec.type === 'order' &&
+          (status[routine.id]?.enabled === false || routine.spec.endsAt + 86_400_000 < Date.now()),
+      )
+      .map((routine) => routine.id)
+    if (finished.length) applyRoutineChanges(bot.id, [], finished)
+  }
+  const total = $bots.get().reduce((sum, bot) => sum + (bot.routines?.length ?? 0), 0)
+  if (total >= ROUTINES_PER_PHONE || !placed.vault) return false
+  applyRoutineChanges(
+    botId,
+    [
+      {
+        enabled: true,
+        id: `o-${placed.id}`.slice(0, 40),
+        spec: {
+          endsAt: placed.endsAt,
+          inputMint: order.inputMint,
+          inputSymbol: order.inputSymbol,
+          kind: order.kind,
+          orderId: placed.id,
+          outputMint: order.outputMint,
+          outputSymbol: order.outputSymbol,
+          type: 'order',
+          vault: placed.vault,
+          wallet: placed.wallet,
+          ...(order.kind === 'dca'
+            ? { intervalSeconds: order.intervalSeconds, rounds: order.rounds }
+            : { triggerCondition: order.triggerCondition, triggerPriceUsd: order.triggerPriceUsd }),
+        },
+        title: order.kind === 'dca' ? `Jupiter DCA into ${order.outputSymbol}` : `Jupiter order: ${order.outputSymbol}`,
+      },
+    ],
+    [],
+  )
+  return true
+}
+
 export function SwarmFeatureOrder({ botId, order }: { botId?: string; order: OrderDraft }) {
   const { account, connect, signMessages, signTransactions } = useMobileWallet()
   const { cluster, setCluster } = useAppCluster()
@@ -62,13 +115,13 @@ export function SwarmFeatureOrder({ botId, order }: { botId?: string; order: Ord
       })
     },
     onSuccess: (result) => {
-      if (botId) {
-        addMessage(
-          botId,
-          `Order placed: ${describeOrder(order)}. Your ${order.inputSymbol} is in your Jupiter vault until it fills; cancel any time from Your orders. Deposit ${short(result.txSignature, 6)}.`,
-          'bot',
-        )
-      }
+      if (!botId || !account) return
+      const alerts = watchOrder(botId, order, { ...result, wallet: account.address })
+      addMessage(
+        botId,
+        `Order placed: ${describeOrder(order)}. Your ${order.inputSymbol} is in your Jupiter vault until it fills; cancel any time from Your orders. ${alerts ? "I'll tell you when it fills." : 'This phone already has 10 routines, so I will not alert on this one; turn one off to make room.'} Deposit ${short(result.txSignature, 6)}.`,
+        'bot',
+      )
     },
   })
 
