@@ -1,5 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import * as Linking from 'expo-linking'
+import { useRef, useState } from 'react'
 import { Image, Pressable, View } from 'react-native'
 import Animated, { FadeInDown } from 'react-native-reanimated'
 
@@ -18,6 +19,20 @@ import type {
   TradersCard,
   WalletCard,
 } from '@/features/swarm/data-access/swarm-types'
+import { SwarmUiDcaTicket } from '@/features/swarm/ui/swarm-ui-dca-ticket'
+import { SwarmUiLimitTicket } from '@/features/swarm/ui/swarm-ui-limit-ticket'
+import type { BuyMode } from '@/features/swarm/ui/swarm-ui-picker-parts'
+import { SwarmUiSwapTicket } from '@/features/swarm/ui/swarm-ui-swap-ticket'
+import {
+  MorphChevron,
+  MorphHeight,
+  setScrubbing,
+  SwarmUiTokenMorph,
+  type TokenOpenHandler,
+  useTokenMorph,
+  type ViewRef,
+} from '@/features/swarm/ui/swarm-ui-token-morph'
+import { SwarmUiWatchPicker } from '@/features/swarm/ui/swarm-ui-watch-picker'
 import {
   CallsCardView,
   DonutRing,
@@ -116,78 +131,30 @@ function MetricChip({ label, value }: { label: string; value: string }) {
 function TokenRow({
   divider,
   item,
-  onAction,
   onOpenToken,
 }: {
   divider: boolean
   item: TokenCardItem
-  onAction: (action: BotAction) => void
-  onOpenToken: (token: { mint: string; symbol: string; pool?: string }) => void
+  onOpenToken: TokenOpenHandler
 }) {
   const { foregroundColor, mutedColor } = useTheme()
+  const token = { mint: item.mint, pool: item.pool, priceUsd: item.priceUsd, symbol: item.symbol }
+  const anchor = useRef<ViewRef>(null)
+  const morph = useTokenMorph(token, onOpenToken, anchor)
   const pct = item.change1hPct ?? item.change24hPct
   const pctLabel = item.change1hPct !== undefined ? '1h' : '24h'
   const metaParts = [formatDex(item.dex), item.ageMinutes !== undefined ? fmtAge(item.ageMinutes) : ''].filter(Boolean)
   const totalTrades = (item.buys1h ?? 0) + (item.sells1h ?? 0)
   const buyPct = totalTrades > 0 ? Math.round(((item.buys1h ?? 0) / totalTrades) * 100) : 50
 
-  return (
+  // The top line stays where it is while the rest of the row unfolds into the token page beneath it.
+  const collapsed = (
     <Pressable
-      accessibilityHint={`Opens ${item.symbol} details`}
+      accessibilityHint={`Unfolds ${item.symbol} chart and audit`}
       accessibilityRole="button"
-      className="px-4 py-3.5"
-      onPress={() => {
-        haptic()
-        onOpenToken({ mint: item.mint, pool: item.pool, symbol: item.symbol })
-      }}
-      style={divider ? { borderBottomColor: HAIRLINE, borderBottomWidth: 1 } : undefined}
+      className="px-4 pb-3.5"
+      onPress={morph.toggle}
     >
-      <View className="flex-row items-center gap-3">
-        <View>
-          <TokenAvatar image={item.image} size={42} symbol={item.symbol} />
-          {item.verified ? (
-            <View
-              style={{
-                alignItems: 'center',
-                backgroundColor: BLUE,
-                borderRadius: 999,
-                bottom: -1,
-                height: 16,
-                justifyContent: 'center',
-                position: 'absolute',
-                right: -1,
-                width: 16,
-              }}
-            >
-              <Ionicons color="#fff" name="checkmark" size={10} />
-            </View>
-          ) : null}
-        </View>
-
-        <View className="flex-1 gap-0.5">
-          <View className="flex-row items-center gap-1.5">
-            <Text className="text-[15px] font-extrabold text-foreground" numberOfLines={1}>
-              {item.symbol}
-            </Text>
-            {metaParts.length ? (
-              <Text className="text-[11px] font-medium text-muted" numberOfLines={1}>
-                {metaParts.join(' · ')}
-              </Text>
-            ) : null}
-          </View>
-          <Text className="text-xs text-muted" numberOfLines={1}>
-            {item.name}
-          </Text>
-        </View>
-
-        <View className="items-end gap-1">
-          {item.priceUsd !== undefined ? (
-            <Text className="font-mono text-[13px] font-bold text-foreground">{fmtUsd(item.priceUsd)}</Text>
-          ) : null}
-          {pct !== undefined ? <PctBadge label={pctLabel} value={pct} /> : null}
-        </View>
-      </View>
-
       <View className="mt-2.5 flex-row flex-wrap items-center gap-1.5">
         {item.liquidityUsd !== undefined ? <MetricChip label="Liq" value={fmtUsd(item.liquidityUsd)} /> : null}
         {item.volume1hUsd !== undefined ? (
@@ -226,8 +193,7 @@ function TokenRow({
             hitSlop={4}
             onPress={(event) => {
               event.stopPropagation()
-              haptic()
-              onAction({ mint: item.mint, side: 'buy', symbol: item.symbol, type: 'swap' })
+              morph.swap({ side: 'buy' })
             }}
           >
             <Ionicons color="#fff" name="swap-horizontal" size={12} />
@@ -240,8 +206,7 @@ function TokenRow({
             hitSlop={4}
             onPress={(event) => {
               event.stopPropagation()
-              haptic()
-              onAction({ text: `Set a price alert for ${item.symbol} (${item.mint})`, type: 'reply' })
+              morph.alert()
             }}
           >
             <Ionicons color={foregroundColor} name="notifications-outline" size={12} />
@@ -250,10 +215,72 @@ function TokenRow({
         </View>
         <View className="flex-row items-center gap-0.5">
           <Text className="text-[11px] font-semibold text-muted">Chart & Audit</Text>
-          <Ionicons color={mutedColor} name="chevron-forward" size={13} />
+          <Ionicons color={mutedColor} name="chevron-down" size={13} />
         </View>
       </View>
     </Pressable>
+  )
+
+  return (
+    <View ref={anchor} style={divider ? { borderBottomColor: HAIRLINE, borderBottomWidth: 1 } : undefined}>
+      <Pressable
+        accessibilityHint={morph.open ? `Folds ${item.symbol} back into a row` : `Unfolds ${item.symbol} chart and audit`}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: morph.open }}
+        className="flex-row items-center gap-3 px-4 pt-3.5"
+        onPress={morph.toggle}
+      >
+        <View>
+          <TokenAvatar image={item.image} size={42} symbol={item.symbol} />
+          {item.verified ? (
+            <View
+              style={{
+                alignItems: 'center',
+                backgroundColor: BLUE,
+                borderRadius: 999,
+                bottom: -1,
+                height: 16,
+                justifyContent: 'center',
+                position: 'absolute',
+                right: -1,
+                width: 16,
+              }}
+            >
+              <Ionicons color="#fff" name="checkmark" size={10} />
+            </View>
+          ) : null}
+        </View>
+
+        <View className="flex-1 gap-0.5">
+          <View className="flex-row items-center gap-1.5">
+            <Text className="text-[15px] font-extrabold text-foreground" numberOfLines={1}>
+              {item.symbol}
+            </Text>
+            {metaParts.length ? (
+              <Text className="text-[11px] font-medium text-muted" numberOfLines={1}>
+                {metaParts.join(' · ')}
+              </Text>
+            ) : null}
+          </View>
+          <Text className="text-xs text-muted" numberOfLines={1}>
+            {item.name}
+          </Text>
+        </View>
+
+        {morph.open ? (
+          <MorphChevron open />
+        ) : (
+          <View className="items-end gap-1">
+            {item.priceUsd !== undefined ? (
+              <Text className="font-mono text-[13px] font-bold text-foreground">{fmtUsd(item.priceUsd)}</Text>
+            ) : null}
+            {pct !== undefined ? <PctBadge label={pctLabel} value={pct} /> : null}
+          </View>
+        )}
+      </Pressable>
+
+      <SwarmUiTokenMorph collapsed={collapsed} onClose={morph.close} open={morph.open} token={token} />
+    </View>
   )
 }
 
@@ -279,14 +306,15 @@ function AuditTile({
 
 function AuditCardView({
   card,
-  onAction,
   onOpenToken,
 }: {
   card: TokenAuditCard
-  onAction: (action: BotAction) => void
-  onOpenToken: (token: { mint: string; symbol: string; pool?: string }) => void
+  onOpenToken: TokenOpenHandler
 }) {
   const { foregroundColor, glass, isDark } = useTheme()
+  const token = { mint: card.mint, pool: card.pool, priceUsd: card.priceUsd, symbol: card.symbol }
+  const anchor = useRef<ViewRef>(null)
+  const morph = useTokenMorph(token, onOpenToken, anchor)
   const riskMeta =
     card.riskLevel === 'high'
       ? { badge: RED_BG, bar: RED, label: 'High Risk', text: RED }
@@ -298,17 +326,101 @@ function AuditCardView({
   const authTone = (value: string): 'good' | 'warn' | 'bad' =>
     value === 'no' ? 'good' : value === 'yes' ? 'bad' : 'warn'
 
-  return (
+  const collapsed = (
     <Pressable
-      accessibilityHint={`Opens ${card.symbol} full details`}
+      accessibilityHint={`Unfolds ${card.symbol} chart and holders`}
       accessibilityRole="button"
-      className="overflow-hidden rounded-[24px]"
-      onPress={() => {
-        haptic()
-        onOpenToken({ mint: card.mint, pool: card.pool, symbol: card.symbol })
-      }}
-      style={cardSurface(isDark, glass)}
+      className="gap-3 px-4 pb-4 pt-3"
+      onPress={morph.toggle}
     >
+      <View className="flex-row flex-wrap justify-between gap-2">
+        <AuditTile label="Mint authority" tone={authTone(card.mintAuth)} value={authLabel(card.mintAuth)} />
+        <AuditTile label="Freeze authority" tone={authTone(card.freezeAuth)} value={authLabel(card.freezeAuth)} />
+        <AuditTile
+          label="Top 10 holders"
+          tone={
+            card.top10Pct === undefined ? 'warn' : card.top10Pct > 50 ? 'bad' : card.top10Pct > 30 ? 'warn' : 'good'
+          }
+          value={card.top10Pct !== undefined ? `${card.top10Pct.toFixed(1)}%` : 'Unreported'}
+        />
+        <AuditTile
+          label="Dev holding"
+          tone={
+            card.devHoldingPct === undefined
+              ? 'neutral'
+              : card.devHoldingPct > 10
+                ? 'bad'
+                : card.devHoldingPct > 3
+                  ? 'warn'
+                  : 'good'
+          }
+          value={card.devHoldingPct !== undefined ? `${card.devHoldingPct.toFixed(1)}%` : 'n/a'}
+        />
+      </View>
+
+      <View className="flex-row justify-between rounded-2xl bg-surface px-3.5 py-2.5">
+        <View>
+          <Text className="text-[11px] text-muted">Liquidity</Text>
+          <Text className="font-mono text-xs font-semibold text-foreground">
+            {card.liquidityUsd !== undefined ? fmtUsd(card.liquidityUsd) : 'n/a'}
+          </Text>
+        </View>
+        <View>
+          <Text className="text-[11px] text-muted">FDV</Text>
+          <Text className="font-mono text-xs font-semibold text-foreground">
+            {card.fdvUsd !== undefined ? fmtUsd(card.fdvUsd) : 'n/a'}
+          </Text>
+        </View>
+        <View>
+          <Text className="text-[11px] text-muted">24h Vol</Text>
+          <Text className="font-mono text-xs font-semibold text-foreground">
+            {card.volume24hUsd !== undefined ? fmtUsd(card.volume24hUsd) : 'n/a'}
+          </Text>
+        </View>
+        <View>
+          <Text className="text-[11px] text-muted">Holders</Text>
+          <Text className="font-mono text-xs font-semibold text-foreground">
+            {card.holders !== undefined ? card.holders.toLocaleString() : 'n/a'}
+          </Text>
+        </View>
+      </View>
+
+      <View className="flex-row items-center gap-2">
+        <Pressable
+          accessibilityRole="button"
+          className="flex-1 flex-row items-center justify-center gap-1.5 rounded-full bg-surface py-2.5"
+          onPress={morph.toggle}
+        >
+          <Ionicons color={BLUE} name="stats-chart-outline" size={14} />
+          <Text className="text-xs font-bold text-foreground">Chart & Holders</Text>
+        </Pressable>
+        <Pressable
+          accessibilityLabel={`Set alert for ${card.symbol}`}
+          accessibilityRole="button"
+          className="h-10 w-10 items-center justify-center rounded-full bg-surface"
+          onPress={(event) => {
+            event.stopPropagation()
+            morph.alert()
+          }}
+        >
+          <Ionicons color={foregroundColor} name="notifications-outline" size={16} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          className="rounded-full bg-accent px-5 py-2.5"
+          onPress={(event) => {
+            event.stopPropagation()
+            morph.swap({ side: 'buy' })
+          }}
+        >
+          <Text className="text-xs font-bold text-accent-foreground">Swap</Text>
+        </Pressable>
+      </View>
+    </Pressable>
+  )
+
+  return (
+    <View className="overflow-hidden rounded-[24px]" ref={anchor} style={cardSurface(isDark, glass)}>
       <WidgetHeader
         accent={riskMeta.bar}
         accentBg={riskMeta.badge}
@@ -317,121 +429,84 @@ function AuditCardView({
         title="Solana Security Audit"
       />
 
-      <View className="gap-3 p-4">
-        <View className="flex-row items-center gap-3">
-          <TokenAvatar image={card.image} size={46} symbol={card.symbol} />
-          <View className="flex-1">
-            <View className="flex-row items-center gap-1.5">
-              <Text className="text-lg font-extrabold text-foreground" numberOfLines={1}>
-                {card.symbol}
-              </Text>
-              {card.verified ? <Ionicons color={BLUE} name="checkmark-circle" size={16} /> : null}
-            </View>
-            <Text className="text-xs text-muted" numberOfLines={1}>
-              {card.name} · {short(card.mint, 4)}
+      <Pressable
+        accessibilityHint={morph.open ? `Folds ${card.symbol} back into its audit` : `Unfolds ${card.symbol} chart and holders`}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: morph.open }}
+        className="flex-row items-center gap-3 px-4 pt-4"
+        onPress={morph.toggle}
+      >
+        <TokenAvatar image={card.image} size={46} symbol={card.symbol} />
+        <View className="flex-1">
+          <View className="flex-row items-center gap-1.5">
+            <Text className="text-lg font-extrabold text-foreground" numberOfLines={1}>
+              {card.symbol}
             </Text>
-            {card.priceUsd !== undefined ? (
-              <Text className="mt-0.5 font-mono text-sm font-bold text-foreground">{fmtUsd(card.priceUsd)}</Text>
-            ) : null}
+            {card.verified ? <Ionicons color={BLUE} name="checkmark-circle" size={16} /> : null}
           </View>
+          <Text className="text-xs text-muted" numberOfLines={1}>
+            {card.name} · {short(card.mint, 4)}
+          </Text>
+          {card.priceUsd !== undefined && !morph.open ? (
+            <Text className="mt-0.5 font-mono text-sm font-bold text-foreground">{fmtUsd(card.priceUsd)}</Text>
+          ) : null}
+        </View>
+        {morph.open ? (
+          <MorphChevron open />
+        ) : (
           <ScoreRing color={riskMeta.bar} score={card.riskScore} size={56} strokeWidth={5.5} />
-        </View>
+        )}
+      </Pressable>
 
-        <View className="flex-row flex-wrap justify-between gap-2">
-          <AuditTile label="Mint authority" tone={authTone(card.mintAuth)} value={authLabel(card.mintAuth)} />
-          <AuditTile label="Freeze authority" tone={authTone(card.freezeAuth)} value={authLabel(card.freezeAuth)} />
-          <AuditTile
-            label="Top 10 holders"
-            tone={
-              card.top10Pct === undefined
-                ? 'warn'
-                : card.top10Pct > 50
-                  ? 'bad'
-                  : card.top10Pct > 30
-                    ? 'warn'
-                    : 'good'
-            }
-            value={card.top10Pct !== undefined ? `${card.top10Pct.toFixed(1)}%` : 'Unreported'}
-          />
-          <AuditTile
-            label="Dev holding"
-            tone={
-              card.devHoldingPct === undefined
-                ? 'neutral'
-                : card.devHoldingPct > 10
-                  ? 'bad'
-                  : card.devHoldingPct > 3
-                    ? 'warn'
-                    : 'good'
-            }
-            value={card.devHoldingPct !== undefined ? `${card.devHoldingPct.toFixed(1)}%` : 'n/a'}
-          />
-        </View>
+      <SwarmUiTokenMorph collapsed={collapsed} onClose={morph.close} open={morph.open} token={token} />
+    </View>
+  )
+}
 
-        <View className="flex-row justify-between rounded-2xl bg-surface px-3.5 py-2.5">
-          <View>
-            <Text className="text-[11px] text-muted">Liquidity</Text>
-            <Text className="font-mono text-xs font-semibold text-foreground">
-              {card.liquidityUsd !== undefined ? fmtUsd(card.liquidityUsd) : 'n/a'}
-            </Text>
-          </View>
-          <View>
-            <Text className="text-[11px] text-muted">FDV</Text>
-            <Text className="font-mono text-xs font-semibold text-foreground">
-              {card.fdvUsd !== undefined ? fmtUsd(card.fdvUsd) : 'n/a'}
-            </Text>
-          </View>
-          <View>
-            <Text className="text-[11px] text-muted">24h Vol</Text>
-            <Text className="font-mono text-xs font-semibold text-foreground">
-              {card.volume24hUsd !== undefined ? fmtUsd(card.volume24hUsd) : 'n/a'}
-            </Text>
-          </View>
-          <View>
-            <Text className="text-[11px] text-muted">Holders</Text>
-            <Text className="font-mono text-xs font-semibold text-foreground">
-              {card.holders !== undefined ? card.holders.toLocaleString() : 'n/a'}
-            </Text>
-          </View>
-        </View>
+/** One holding in a wallet card. Tapping it unfolds that token's page inside the row. */
+function HoldingRow({
+  color,
+  holding,
+  onOpenToken,
+}: {
+  color: string
+  holding: WalletCard['holdings'][number]
+  onOpenToken: TokenOpenHandler
+}) {
+  const token = { mint: holding.mint, symbol: holding.symbol }
+  const anchor = useRef<ViewRef>(null)
+  const morph = useTokenMorph(token, onOpenToken, anchor)
 
-        <View className="flex-row items-center gap-2">
-          <Pressable
-            accessibilityRole="button"
-            className="flex-1 flex-row items-center justify-center gap-1.5 rounded-full bg-surface py-2.5"
-            onPress={() => {
-              haptic()
-              onOpenToken({ mint: card.mint, pool: card.pool, symbol: card.symbol })
-            }}
-          >
-            <Ionicons color={BLUE} name="stats-chart-outline" size={14} />
-            <Text className="text-xs font-bold text-foreground">Chart & Holders</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            className="h-10 w-10 items-center justify-center rounded-full bg-surface"
-            onPress={(event) => {
-              event.stopPropagation()
-              haptic()
-              onAction({ text: `Set a price or liquidity alert for ${card.symbol} (${card.mint})`, type: 'reply' })
-            }}
-          >
-            <Ionicons color={foregroundColor} name="notifications-outline" size={16} />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            className="rounded-full bg-accent px-5 py-2.5"
-            onPress={(event) => {
-              event.stopPropagation()
-              haptic()
-              onAction({ mint: card.mint, side: 'buy', symbol: card.symbol, type: 'swap' })
-            }}
-          >
-            <Text className="text-xs font-bold text-accent-foreground">Swap</Text>
-          </Pressable>
+  return (
+    <View
+      className={morph.open ? 'overflow-hidden rounded-2xl' : 'overflow-hidden rounded-2xl bg-surface'}
+      ref={anchor}
+      style={morph.open ? { borderColor: HAIRLINE, borderWidth: 1 } : undefined}
+    >
+      <Pressable
+        accessibilityHint={morph.open ? `Folds ${holding.symbol}` : `Unfolds ${holding.symbol} chart and audit`}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: morph.open }}
+        className="flex-row items-center justify-between px-3 py-2.5"
+        onPress={morph.toggle}
+      >
+        <View className="flex-row items-center gap-2.5">
+          <View style={{ backgroundColor: color, borderRadius: 999, height: 9, width: 9 }} />
+          <View>
+            <Text className="text-sm font-bold text-foreground">{holding.symbol}</Text>
+            <Text className="font-mono text-[11px] text-muted">{fmtAmount(holding.amount)}</Text>
+          </View>
         </View>
-      </View>
-    </Pressable>
+        <View className="flex-row items-center gap-1.5">
+          {holding.valueUsd !== undefined ? (
+            <Text className="font-mono text-sm font-semibold text-foreground">{fmtUsd(holding.valueUsd)}</Text>
+          ) : null}
+          <MorphChevron open={morph.open} />
+        </View>
+      </Pressable>
+
+      <SwarmUiTokenMorph collapsed={null} onClose={morph.close} open={morph.open} token={token} />
+    </View>
   )
 }
 
@@ -442,9 +517,11 @@ function WalletCardView({
 }: {
   card: WalletCard
   onAction: (action: BotAction) => void
-  onOpenToken: (token: { mint: string; symbol: string; pool?: string }) => void
+  onOpenToken: TokenOpenHandler
 }) {
   const { glass, isDark, mutedColor } = useTheme()
+  // "Watch Trades" turns into the picker for how big a trade is worth an alert, here in the card.
+  const [watching, setWatching] = useState(false)
   const segments = card.holdings
     .filter((h) => (h.valueUsd ?? 0) > 0)
     .map((holding, index) => ({
@@ -488,75 +565,59 @@ function WalletCardView({
 
         <View className="gap-1.5">
           {card.holdings.map((holding, index) => (
-            <Pressable
-              className="flex-row items-center justify-between rounded-2xl bg-surface px-3 py-2.5"
+            <HoldingRow
+              color={ALLOC_COLORS[index % ALLOC_COLORS.length]}
+              holding={holding}
               key={holding.mint}
-              onPress={() => {
-                haptic()
-                onOpenToken({ mint: holding.mint, symbol: holding.symbol })
-              }}
-            >
-              <View className="flex-row items-center gap-2.5">
-                <View
-                  style={{
-                    backgroundColor: ALLOC_COLORS[index % ALLOC_COLORS.length],
-                    borderRadius: 999,
-                    height: 9,
-                    width: 9,
-                  }}
-                />
-                <View>
-                  <Text className="text-sm font-bold text-foreground">{holding.symbol}</Text>
-                  <Text className="font-mono text-[11px] text-muted">{fmtAmount(holding.amount)}</Text>
-                </View>
-              </View>
-              <View className="flex-row items-center gap-1.5">
-                {holding.valueUsd !== undefined ? (
-                  <Text className="font-mono text-sm font-semibold text-foreground">{fmtUsd(holding.valueUsd)}</Text>
-                ) : null}
-                <Ionicons color={mutedColor} name="chevron-forward" size={13} />
-              </View>
-            </Pressable>
+              onOpenToken={onOpenToken}
+            />
           ))}
         </View>
 
-        <View className="flex-row gap-2">
-          <Pressable
-            accessibilityRole="button"
-            className="flex-1 flex-row items-center justify-center gap-1.5 rounded-full bg-surface py-2.5"
-            onPress={() => {
-              haptic()
-              onAction({ text: `Show recent transactions for wallet ${card.wallet}`, type: 'reply' })
-            }}
-          >
-            <Ionicons color={BLUE} name="time-outline" size={14} />
-            <Text className="text-xs font-bold text-foreground">Activity</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            className="flex-1 flex-row items-center justify-center gap-1.5 rounded-full bg-accent py-2.5"
-            onPress={() => {
-              haptic()
-              onAction({ text: `Watch wallet ${card.wallet} for trades above 5 SOL`, type: 'reply' })
-            }}
-          >
-            <Ionicons color="#fff" name="notifications-outline" size={14} />
-            <Text className="text-xs font-bold text-accent-foreground">Watch Trades</Text>
-          </Pressable>
-        </View>
+        <MorphHeight>
+          {watching ? (
+            <SwarmUiWatchPicker
+              flush
+              mode="both"
+              onClose={() => setWatching(false)}
+              onDragChange={setScrubbing}
+              wallet={card.wallet}
+            />
+          ) : (
+            <View className="flex-row gap-2">
+              <Pressable
+                accessibilityRole="button"
+                className="flex-1 flex-row items-center justify-center gap-1.5 rounded-full bg-surface py-2.5"
+                onPress={() => {
+                  haptic()
+                  onAction({ text: `Show recent transactions for wallet ${card.wallet}`, type: 'reply' })
+                }}
+              >
+                <Ionicons color={BLUE} name="time-outline" size={14} />
+                <Text className="text-xs font-bold text-foreground">Activity</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                className="flex-1 flex-row items-center justify-center gap-1.5 rounded-full bg-accent py-2.5"
+                onPress={() => {
+                  haptic()
+                  setWatching(true)
+                }}
+              >
+                <Ionicons color="#fff" name="notifications-outline" size={14} />
+                <Text className="text-xs font-bold text-accent-foreground">Watch Trades</Text>
+              </Pressable>
+            </View>
+          )}
+        </MorphHeight>
       </View>
     </View>
   )
 }
 
-function ActivityCardView({
-  card,
-  onAction,
-}: {
-  card: ActivityCard
-  onAction: (action: BotAction) => void
-}) {
+function ActivityCardView({ card }: { card: ActivityCard }) {
   const { glass, isDark, mutedColor } = useTheme()
+  const [watching, setWatching] = useState(false)
   const iconForType = (type?: string): keyof typeof Ionicons.glyphMap => {
     const t = (type ?? '').toLowerCase()
     if (t.includes('swap')) return 'swap-horizontal'
@@ -615,30 +676,39 @@ function ActivityCardView({
         </Pressable>
       ))}
       <View className="px-4 py-3" style={{ borderTopColor: HAIRLINE, borderTopWidth: 1 }}>
-        <Pressable
-          accessibilityRole="button"
-          className="flex-row items-center justify-center gap-1.5 rounded-full bg-surface py-2.5"
-          onPress={() => {
-            haptic()
-            onAction({ text: `Watch wallet ${card.wallet} for trades above 5 SOL`, type: 'reply' })
-          }}
-        >
-          <Ionicons color={BLUE} name="notifications-outline" size={14} />
-          <Text className="text-xs font-bold text-foreground">Watch This Wallet Live</Text>
-        </Pressable>
+        <MorphHeight>
+          {watching ? (
+            <SwarmUiWatchPicker
+              flush
+              onClose={() => setWatching(false)}
+              onDragChange={setScrubbing}
+              wallet={card.wallet}
+            />
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              className="flex-row items-center justify-center gap-1.5 rounded-full bg-surface py-2.5"
+              onPress={() => {
+                haptic()
+                setWatching(true)
+              }}
+            >
+              <Ionicons color={BLUE} name="notifications-outline" size={14} />
+              <Text className="text-xs font-bold text-foreground">Watch This Wallet Live</Text>
+            </Pressable>
+          )}
+        </MorphHeight>
       </View>
     </View>
   )
 }
 
-function QuoteCardView({
-  card,
-  onAction,
-}: {
-  card: QuoteCard
-  onAction: (action: BotAction) => void
-}) {
+function QuoteCardView({ card }: { card: QuoteCard }) {
   const { foregroundColor, glass, isDark } = useTheme()
+  // The quote's own button turns into the swap ticket, prefilled with the quoted amount; a buy can switch to a
+  // limit order or a DCA from there.
+  const [ticket, setTicket] = useState<'dca' | 'limit' | 'swap' | null>(null)
+  const switchBuy = (mode: BuyMode) => setTicket(mode === 'market' ? 'swap' : mode)
   const highImpact = (card.priceImpactPct ?? 0) >= 3
   const isSell = card.outputMint === SOL_MINT && card.inputMint !== SOL_MINT
   const swapMint = isSell ? card.inputMint : card.outputMint
@@ -727,25 +797,53 @@ function QuoteCardView({
           </View>
         ) : null}
 
-        <Pressable
-          accessibilityRole="button"
-          className="flex-row items-center justify-center gap-1.5 rounded-full bg-accent py-3"
-          onPress={() => {
-            haptic()
-            onAction({
-              amountSol: !isSell && card.inputMint === SOL_MINT ? card.inputAmount : undefined,
-              mint: swapMint,
-              side: isSell ? 'sell' : 'buy',
-              symbol: swapSymbol,
-              type: 'swap',
-            })
-          }}
-        >
-          <Ionicons color="#fff" name="flash" size={14} />
-          <Text className="text-sm font-bold text-accent-foreground">
-            {isSell ? `Sell ${card.inputSymbol} for SOL` : `Swap to ${card.outputSymbol}`}
-          </Text>
-        </Pressable>
+        <MorphHeight>
+          {ticket === 'limit' ? (
+            <SwarmUiLimitTicket
+              flush
+              mint={swapMint}
+              onClose={() => setTicket(null)}
+              onDragChange={setScrubbing}
+              onSwitch={switchBuy}
+              symbol={swapSymbol}
+            />
+          ) : ticket === 'dca' ? (
+            <SwarmUiDcaTicket
+              flush
+              mint={swapMint}
+              onClose={() => setTicket(null)}
+              onDragChange={setScrubbing}
+              onSwitch={switchBuy}
+              symbol={swapSymbol}
+            />
+          ) : ticket ? (
+            <SwarmUiSwapTicket
+              flush
+              intent={{
+                amountSol: !isSell && card.inputMint === SOL_MINT ? card.inputAmount : undefined,
+                side: isSell ? 'sell' : 'buy',
+              }}
+              mint={swapMint}
+              onClose={() => setTicket(null)}
+              onSwitch={switchBuy}
+              symbol={swapSymbol}
+            />
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              className="flex-row items-center justify-center gap-1.5 rounded-full bg-accent py-3"
+              onPress={() => {
+                haptic()
+                setTicket('swap')
+              }}
+            >
+              <Ionicons color="#fff" name="flash" size={14} />
+              <Text className="text-sm font-bold text-accent-foreground">
+                {isSell ? `Sell ${card.inputSymbol} for SOL` : `Swap to ${card.outputSymbol}`}
+              </Text>
+            </Pressable>
+          )}
+        </MorphHeight>
       </View>
     </View>
   )
@@ -942,7 +1040,7 @@ export function SwarmUiCards({
   animate: boolean
   cards: BotCard[]
   onAction: (action: BotAction) => void
-  onOpenToken: (token: { mint: string; symbol: string; pool?: string }) => void
+  onOpenToken: TokenOpenHandler
 }) {
   const { glass, isDark } = useTheme()
   if (!cards.length) return null
@@ -956,7 +1054,6 @@ export function SwarmUiCards({
               <AuditCardView
                 card={card}
                 key={`audit-${card.mint}-${index}`}
-                onAction={onAction}
                 onOpenToken={onOpenToken}
               />
             )
@@ -981,9 +1078,9 @@ export function SwarmUiCards({
               />
             )
           case 'activity':
-            return <ActivityCardView card={card} key={`activity-${card.wallet}-${index}`} onAction={onAction} />
+            return <ActivityCardView card={card} key={`activity-${card.wallet}-${index}`} />
           case 'quote':
-            return <QuoteCardView card={card} key={`quote-${card.outputMint}-${index}`} onAction={onAction} />
+            return <QuoteCardView card={card} key={`quote-${card.outputMint}-${index}`} />
           case 'traders':
             return <TradersCardView card={card} key={`traders-${index}`} onAction={onAction} />
           case 'trader_profile':
@@ -1017,7 +1114,6 @@ export function SwarmUiCards({
                     divider={itemIndex < card.items.length - 1}
                     item={item}
                     key={item.mint}
-                    onAction={onAction}
                     onOpenToken={onOpenToken}
                   />
                 ))}

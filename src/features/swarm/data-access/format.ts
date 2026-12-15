@@ -8,6 +8,16 @@ export function fmtUsd(value: number) {
   return `$${value.toPrecision(3)}`
 }
 
+/** A token price at any size, without scientific notation: $182.40, $0.1831, $0.000000027. */
+export function fmtPrice(value: number) {
+  if (!Number.isFinite(value) || value <= 0) return '$0'
+  if (value >= 1000) return `$${Math.round(value).toLocaleString('en-US')}`
+  if (value >= 1) return `$${value.toFixed(2)}`
+  const decimals = Math.min(14, Math.ceil(-Math.log10(value)) + 3)
+  // Trailing zeros go, but cents stay whole: $0.20, not $0.2.
+  return `$${value.toFixed(decimals).replace(/(\.\d\d\d*?)0+$/, '$1')}`
+}
+
 export function fmtPct(value: number, digits = 1) {
   return `${value > 0 ? '+' : ''}${value.toFixed(digits)}%`
 }

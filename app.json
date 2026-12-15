@@ -94,7 +94,7 @@
     "userInterfaceStyle": "automatic",
     "web": {
       "favicon": "./assets/images/hoot/favicon.png",
-      "output": "static"
+      "output": "single"
     },
     "extra": {
       "router": {

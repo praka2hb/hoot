@@ -1,5 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import * as Linking from 'expo-linking'
+import { useRef } from 'react'
 import { Pressable, View } from 'react-native'
 import Svg, { Circle } from 'react-native-svg'
 
@@ -18,6 +19,12 @@ import type {
   TradesCard,
 } from '@/features/swarm/data-access/swarm-types'
 import { useNow } from '@/features/swarm/data-access/use-now'
+import {
+  SwarmUiTokenMorph,
+  type TokenOpenHandler,
+  useTokenMorph,
+  type ViewRef,
+} from '@/features/swarm/ui/swarm-ui-token-morph'
 
 export const WIDGET_COLORS = {
   alloc: ['#3B82F6', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899', '#14B8A6'],
@@ -265,9 +272,12 @@ export function HoldersCardView({
 }: {
   card: HoldersCard
   onAction: (action: BotAction) => void
-  onOpenToken: (token: { mint: string; symbol: string; pool?: string }) => void
+  onOpenToken: TokenOpenHandler
 }) {
   const { glass, isDark } = useTheme()
+  const token = { mint: card.mint, symbol: short(card.mint, 3) }
+  const anchor = useRef<ViewRef>(null)
+  const morph = useTokenMorph(token, onOpenToken, anchor)
   const restPct = Math.max(0, 100 - card.top10Pct)
   const segments = [
     ...card.items.slice(0, 5).map((item, idx) => ({
@@ -282,7 +292,7 @@ export function HoldersCardView({
   const riskHigh = card.top10Pct >= 50
 
   return (
-    <View className="overflow-hidden rounded-[24px]" style={cardSurfaceStyle(isDark, glass)}>
+    <View className="overflow-hidden rounded-[24px]" ref={anchor} style={cardSurfaceStyle(isDark, glass)}>
       <WidgetHeader
         accent={riskHigh ? WIDGET_COLORS.red : WIDGET_COLORS.purple}
         accentBg={riskHigh ? WIDGET_COLORS.redBg : WIDGET_COLORS.purpleBg}
@@ -369,16 +379,23 @@ export function HoldersCardView({
 
         <Pressable
           accessibilityRole="button"
+          accessibilityState={{ expanded: morph.open }}
           className="flex-row items-center justify-center gap-1.5 rounded-full bg-surface py-2.5"
-          onPress={() => {
-            haptic()
-            onOpenToken({ mint: card.mint, symbol: short(card.mint, 3) })
-          }}
+          onPress={morph.toggle}
         >
-          <Ionicons color={WIDGET_COLORS.blue} name="stats-chart-outline" size={14} />
-          <Text className="text-xs font-bold text-foreground">Open Token Chart & Full Holders</Text>
+          <Ionicons
+            color={WIDGET_COLORS.blue}
+            name={morph.open ? 'chevron-up' : 'stats-chart-outline'}
+            size={14}
+          />
+          <Text className="text-xs font-bold text-foreground">
+            {morph.open ? 'Hide Token Chart' : 'Token Chart & Full Holders'}
+          </Text>
         </Pressable>
       </View>
+
+      {/* The token page unfolds under the holders, still inside this card. */}
+      <SwarmUiTokenMorph collapsed={null} onClose={morph.close} open={morph.open} token={token} />
     </View>
   )
 }

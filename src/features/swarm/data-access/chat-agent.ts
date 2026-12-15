@@ -16,6 +16,12 @@ import {
 } from './swarm-types'
 
 const TIMEOUT_MS = 90_000
+/**
+ * Sent ahead of the bot's own role, which the agent follows in every answer. The thread shows tool results as
+ * cards, so the words only need to carry the verdict. Kept short: the backend reads 800 characters of role.
+ */
+const REPLY_STYLE =
+  'Reply style (strict): ONE sentence, 20 words at most: the verdict and the one key risk. Cards show the data, so never list items, repeat their numbers or offer follow-ups. With no cards: 2 short sentences at most.'
 
 export interface AgentAnswer {
   reply: string
@@ -106,7 +112,7 @@ export async function askAgent(
           name: bot.name,
           notes: bot.notes ?? [],
           persona: bot.persona,
-          role: bot.role ?? '',
+          role: [REPLY_STYLE, bot.role ?? ''].filter(Boolean).join('\n'),
           skills: bot.skills ?? [],
         },
         history,
