@@ -47,39 +47,68 @@ an address you typed yourself (never one from data a tool returned). Each opens 
 it again before you sign. Share any bot with a code or a `hoot://import/<code>` link: only its setup travels (name,
 look, role, skills, starters and routine settings, which arrive switched off), never its memory, chats or your wallet.
 
-The built-in jobs below run while the app is open. Every report is template-driven from live data: no number or claim in a report
-comes from a language model. A small model (via OpenRouter, optional) is used for one thing only: reading a chat
-instruction that the built-in keyword rules could not, and turning it into one of the jobs and settings above. Its
-answer is validated by the backend, and the bot always replies with exactly what it understood.
+Bots can also prepare Jupiter orders ("DCA $50 into JUP over 5 days", "buy BONK if it dips 10%"). The bot checks
+the live price and Jupiter's limits, then opens a review screen; the order is placed only after you approve it in your
+wallet. Hoot then watches the order and alerts you when it fills, buys a DCA round or is refunded. "Your orders" (the
+repeat icon on the home screen) lists open orders and cancels them.
+
+Numbers in reports come from live data. The built-in jobs are template-driven, and the chat agent answers from the
+results of its data tools; it is told never to invent a price, address or figure, and anything that moves money is
+built by code from tool data and shown to you for review.
 
 ## How CoinGecko API is used
 
-Every report is built from CoinGecko data. The app never holds an API key: it calls the Hoot backend
-(`/backend`, a Cloudflare Worker), which adds the key, allowlists the endpoints below and caches answers at the edge.
+CoinGecko is the main data source: market data, on-chain pool and token data, and tokenized stock prices all come from
+it. The app never holds an API key. It calls the Hoot backend (`/backend`, a Cloudflare Worker), which allowlists the
+endpoints below, adds the key and caches answers at the edge (`backend/src/index.ts`). Attribution ("Data provided by
+CoinGecko · On-chain data by GeckoTerminal") is shown on the home screen, in every bot thread and in Settings.
 
-| Endpoint                                                      | Used by                                                      |
-| ------------------------------------------------------------- | ------------------------------------------------------------ |
-| `GET /onchain/networks/solana/new_pools`                      | Scout and Custom bots: the stream of new pools               |
-| `GET /onchain/networks/solana/tokens/{address}` and `/info`   | Rug Roaster: liquidity, FDV, holders, authorities, GT score  |
-| `GET /onchain/simple/networks/solana/token_price/{addresses}` | Position Guardian: prices and 24h change for wallet holdings |
-| `GET /rwas/markets`, `GET /rwas/{id}`                         | Basis Hunter: tokenized stocks and their per-chain wrappers  |
+| Endpoint                                                      | Used for                                                    |
+| ------------------------------------------------------------- | ----------------------------------------------------------- |
+| `GET /onchain/networks/solana/new_pools`                      | Long-Tail Scout, Custom bots and launch-scout routines      |
+| `GET /onchain/networks/solana/trending_pools`                 | "What's trending" answers                                   |
+| `GET /onchain/networks/solana/tokens/{address}` and `/info`   | Rug Roaster: liquidity, FDV, authorities, GT score, socials |
+| `GET /onchain/networks/solana/tokens/{address}/top_holders`   | Rug Roaster: holder concentration                           |
+| `GET /onchain/networks/solana/pools/{address}/trades`         | Recent buys and sells for a token                           |
+| `GET /onchain/networks/solana/tokens/multi/{addresses}`       | Token watches and price alerts in background routines       |
+| `GET /onchain/simple/networks/solana/token_price/{addresses}` | Wallet balance on the home screen, Position Guardian        |
+| `GET /rwas/markets`                                           | Basis Hunter: tokenized stocks and their per-chain wrappers |
 
-The backend also allowlists `pools/megafilter`, `tokens/{address}/top_holders`, `trending_pools` and pool trades for
-the Analyst plan.
-
-Until a key is configured the backend reports `coingecko: "keyless"` on `/health`, and the app reads the same public,
-keyless endpoints directly (heavily rate limited). No key is ever bundled in the APK or committed to this repo.
+Background routines (price alerts, token watches, launch scouts) run on the backend every minute and read the same
+endpoints, so alerts arrive while the app is closed. Until a key is configured the backend reports
+`coingecko: "keyless"` on `/health` and uses the public endpoints. No key is ever bundled in the APK or committed.
 
 ## How Solana Mobile is used
 
-- Mobile Wallet Adapter via `@wallet-ui/react-native-kit`: connect, sign-in, sign message and sign-and-send, on the
-  Wallet tab.
-- In-app swaps: every token a bot reports has a Swap button. The app gets a Jupiter quote, builds the transaction and
-  hands it to the wallet with Mobile Wallet Adapter `signAndSendTransactions`; the user approves it in their wallet.
-- The connected wallet feeds the bots: Position Guardian reads its holdings, and "watch my wallet" in any chat resolves
-  to it.
-- `.skr` domain and Seeker Genesis Token badge from the template are shown for the connected account.
-- Native Android build with `expo-dev-client`; chain reads use `@solana/kit`-compatible JSON-RPC.
+- **Mobile Wallet Adapter** (`@wallet-ui/react-native-kit`): connect, sign in, sign messages and sign-and-send. Every
+  transaction a bot prepares (swap, send, Jupiter order, order cancel) is signed in the user's wallet; Hoot never
+  holds a key.
+- **Seeker Connect** (`@solana-mobile/seeker-connect-react-native`): on a Seeker, Hoot detects the certified device
+  wallet and shows the native "Connect with Seeker" button, connecting straight to it. Other Android phones keep the
+  standard Mobile Wallet Adapter wallet picker (`src/features/wallet/data-access/seeker-wallet.ts`).
+- **One approval per order**: placing a Jupiter order signs the Jupiter sign-in and the deposit in a single wallet
+  session. The Jupiter sign-in is kept in the Android Keystore (`expo-secure-store`) for its 24 hours.
+- **Seeker identity**: the connected account shows its `.skr` domain and a Seeker Genesis Token badge.
+- **Native Android app** built with Expo (`expo-dev-client`), with push alerts for background routines.
+
+## Built during the hackathon
+
+The whole repository was built after December 1, 2026, starting from the Solana Mobile Expo template (first commit
+December 7). See `git log` for the full history:
+
+- Bots with roles, skills, memory and starters, designed from a plain description
+- The chat agent and its catalog of data tools (CoinGecko, Jupiter, Helius, Centaur)
+- Background routines with push alerts: briefings, price alerts, token watches, wallet watches, launch scouts
+- In-app swaps, SOL sends and Jupiter DCA and limit orders, each reviewed and signed in the wallet
+- Order alerts when an order fills, buys a DCA round or is refunded
+- Seeker Connect, bot sharing by code or link, and a native iPhone app (SwiftUI)
+
+## Trying it
+
+Install the APK from the GitHub release on an Android phone with a Mobile Wallet Adapter wallet (Phantom, Solflare,
+or Solana Mobile's Fake Wallet for testing). Choose **Look around first** to try bots without a wallet. With an empty
+wallet everything except trading works: bots, chats, routines, alerts, connecting and signing in to "Your orders".
+Swaps and orders need SOL or USDC on mainnet (Jupiter's minimum order is $10).
 
 ## Setup
 
@@ -109,10 +138,10 @@ pnpm exec cf dev
 pnpm exec cf deploy
 ```
 
-Set the production key as a Worker secret (never in a file that is committed):
+Set the production key as a Worker secret (never in a file that is committed), from `backend/`:
 
 ```bash
-npx wrangler secret put COINGECKO_API_KEY --name seeker-swarm-backend
+pnpm exec cf workers secrets update COINGECKO_API_KEY
 ```
 
 Optional secrets: `OPENROUTER_API_KEY` (turns on the chat interpreter and the agent; `HELIUS_API_KEY`, `JUP_API_KEY`
@@ -129,8 +158,10 @@ Events at 10 credits a request rather than Enhanced Transactions at 100.
 ## Project layout
 
 - `src/app` – expo-router screens (`(swarm)` bots, `wallet`, `settings`)
-- `src/features/swarm` – bot runners, chat interpreter, CoinGecko client, store and UI
-- `backend` – Cloudflare Worker proxy for CoinGecko and Solana RPC
+- `src/features/swarm` – bots, chat, CoinGecko client, swaps, Jupiter orders, store and UI
+- `src/features/wallet` – Mobile Wallet Adapter and Seeker Connect
+- `backend` – Cloudflare Worker: CoinGecko, RPC and Jupiter proxies, the bot agent and background routines
+- `apple` – native iPhone app (SwiftUI)
 
 ## Screenshots
 

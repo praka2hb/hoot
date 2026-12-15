@@ -2,13 +2,15 @@
 // the results and answers. It can hand a question to another of the user's bots. The answer can carry a prepared
 // swap or SOL send, which only opens the app's review screen; nothing is signed without the user.
 
-import { getBackendHealth } from './coingecko'
+import { getBackendHealth, getTokenCardsForMints } from './coingecko'
 import {
   type Bot,
   type BotAction,
   type BotAvatar,
+  type BotCard,
   type BotRoutine,
   parseBotAction,
+  parseBotCards,
   type PersonaId,
   type SkillId,
 } from './swarm-types'
@@ -18,6 +20,8 @@ const TIMEOUT_MS = 90_000
 export interface AgentAnswer {
   reply: string
   actions: BotAction[]
+  /** Structured visual token/audit cards built from live tool results. */
+  cards: BotCard[]
   sources: string[]
   /** Notes the bot chose to keep or drop about its user. */
   memory: { add: string[]; remove: string[] }
@@ -78,7 +82,9 @@ export async function askAgent(
   wallet?: string,
   teammates: Bot[] = [],
 ): Promise<AgentAnswer | { error: string } | null> {
-  if ((await getBackendHealth(apiUrl)).agent !== 'on') {
+  const health = await getBackendHealth(apiUrl)
+  // Only skip when the backend answered cleanly that no agent is configured. On transient /health blips, try anyway.
+  if (health.reachable && health.agent !== 'on') {
     return null
   }
   const controller = new AbortController()
@@ -116,7 +122,8 @@ export async function askAgent(
         })),
         // ask: the bot may ask a question with tappable answers. confirm: routines wait for a tap to turn on.
         // context: the bot says which tokens it found, and we send that back with the next message.
-        features: ['ask', 'confirm', 'context', 'watch', 'orders'],
+        // cards: the backend attaches structured token/audit cards so chat renders rich widgets instead of text walls.
+        features: ['ask', 'confirm', 'context', 'watch', 'orders', 'cards'],
         tzOffsetMin: -new Date().getTimezoneOffset(),
         wallet,
       }),
@@ -133,6 +140,7 @@ export async function askAgent(
           handoffs?: unknown
           error?: string
           actions?: unknown[]
+          cards?: unknown
         })
       | null
     if (!response.ok || !body?.reply) {
@@ -156,8 +164,20 @@ export async function askAgent(
           typeof item?.id === 'string' && typeof item?.title === 'string' && typeof item?.spec?.type === 'string',
       )
     const options = strings(body.question?.options).slice(0, 4)
+    const context = typeof body.context === 'string' ? body.context.slice(0, 400) : ''
+    let cards = parseBotCards(body.cards)
+    // Backwards-compatible fallback: if a deployed backend has not added `cards` yet, hydrate visual token cards
+    // directly from the mints the bot looked up in one cached batch call.
+    if (body.cards === undefined && context) {
+      const mints = context.match(/[1-9A-HJ-NP-Za-km-z]{32,44}/g) ?? []
+      if (mints.length) {
+        const items = await getTokenCardsForMints(apiUrl, mints).catch(() => [])
+        cards = parseBotCards(items.length ? [{ items, title: items.length === 1 ? items[0].symbol : 'Tokens Found', type: 'tokens' }] : [])
+      }
+    }
     return {
-      context: typeof body.context === 'string' ? body.context.slice(0, 400) : '',
+      cards,
+      context,
       question:
         typeof body.question?.text === 'string' && options.length >= 2 ? { options, text: body.question.text } : null,
       actions,
@@ -171,8 +191,13 @@ export async function askAgent(
       reply: body.reply,
       sources: body.sources ?? [],
     }
-  } catch {
-    return { error: 'The bot took too long to answer. Try a narrower question.' }
+  } catch (error) {
+    const timedOut = error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
+    return {
+      error: timedOut
+        ? 'The bot took too long to answer. Try a narrower question.'
+        : 'Could not reach the Hoot backend. Check your connection and try again.',
+    }
   } finally {
     clearTimeout(timer)
   }

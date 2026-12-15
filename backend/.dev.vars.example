@@ -1,10 +1,20 @@
 # Copy to .dev.vars for local development. Never commit real values.
+# In production each of these is a Worker secret, set with the cf CLI (see the README).
+
 # CoinGecko API key. Leave empty to use the keyless public endpoints.
 COINGECKO_API_KEY=
 # "pro" for paid plans including the hackathon Analyst key, "demo" for a free Demo key.
 COINGECKO_PLAN=pro
-# Optional private Solana mainnet RPC. Empty uses the public endpoint.
-# Only used when HELIUS_API_KEY is empty; with a Helius key the RPC is Helius mainnet.
+
+# Optional. Helius key: wallet activity (Parsed Events), token holdings (DAS) and the Solana RPC.
+HELIUS_API_KEY=
+# Optional private Solana mainnet RPC. Only used when HELIUS_API_KEY is empty; empty uses the public endpoint.
 SOLANA_RPC_URL=
-# Optional OpenRouter key. With it, chat messages the app cannot read by rule are interpreted by a small model.
+
+# Optional. Jupiter key from portal.jup.ag: swap quotes, prices and limit/DCA orders (Trigger API).
+JUP_API_KEY=
+# Optional. Centaur key: top traders and sentiment.
+CENTAUR_API_KEY=
+
+# Optional. OpenRouter key: turns on the bot agent and the chat interpreter.
 OPENROUTER_API_KEY=

@@ -59,6 +59,203 @@ export type AgentAction =
 			expiresDays?: number;
 	  };
 
+/** Structured visual cards built from live tool data for the mobile UI to render inline. */
+export interface TokenCardItem {
+	mint: string;
+	symbol: string;
+	name: string;
+	image?: string;
+	pool?: string;
+	dex?: string;
+	ageMinutes?: number;
+	priceUsd?: number;
+	change1hPct?: number;
+	change24hPct?: number;
+	liquidityUsd?: number;
+	volume1hUsd?: number;
+	volume24hUsd?: number;
+	fdvUsd?: number;
+	buys1h?: number;
+	sells1h?: number;
+	verified?: boolean;
+	mintAuthorityDisabled?: boolean;
+	freezeAuthorityDisabled?: boolean;
+	topHoldersPct?: number;
+}
+
+export interface TokenAuditCard {
+	type: "audit";
+	mint: string;
+	symbol: string;
+	name: string;
+	image?: string;
+	pool?: string;
+	priceUsd?: number;
+	liquidityUsd?: number;
+	fdvUsd?: number;
+	marketCapUsd?: number;
+	volume24hUsd?: number;
+	holders?: number;
+	top10Pct?: number;
+	devHoldingPct?: number;
+	mintAuth: string;
+	freezeAuth: string;
+	honeypot: string;
+	trustScore?: number;
+	verified: boolean;
+	riskScore: number;
+	riskLevel: "low" | "medium" | "high";
+	topHolders?: { address: string; label?: string; percentage: number; valueUsd?: number }[];
+}
+
+export interface WalletCard {
+	type: "wallet";
+	wallet: string;
+	totalUsd: number;
+	solAmount?: number;
+	solUsd?: number;
+	holdings: { mint: string; symbol: string; amount: number; valueUsd?: number }[];
+}
+
+export interface ActivityCard {
+	type: "activity";
+	wallet: string;
+	items: { at?: string; type?: string; protocol?: string; description: string; failed?: boolean; signature: string }[];
+}
+
+export interface QuoteCard {
+	type: "quote";
+	inputMint: string;
+	inputSymbol: string;
+	inputAmount: number;
+	outputMint: string;
+	outputSymbol: string;
+	outputAmount: number;
+	priceImpactPct?: number;
+	route: string[];
+}
+
+export interface TradersCard {
+	type: "traders";
+	title: string;
+	items: {
+		name: string;
+		winRatePct?: number;
+		avgReturnPct?: number;
+		sharpe?: number;
+		positions?: number;
+		confidence?: string | null;
+		bias?: string;
+		openPositions?: { asset: string; direction?: string; returnPct?: number }[];
+	}[];
+}
+
+export interface StocksCard {
+	type: "stocks";
+	items: { symbol: string; name: string; priceUsd?: number; change24hPct?: number; volume24hUsd?: number }[];
+}
+
+export interface HoldersCard {
+	type: "holders";
+	mint: string;
+	top5Pct: number;
+	top10Pct: number;
+	items: { address: string; label?: string; percentage: number; valueUsd?: number }[];
+}
+
+export interface TradesCard {
+	type: "trades";
+	pool: string;
+	buyCount: number;
+	sellCount: number;
+	buyVolumeUsd: number;
+	sellVolumeUsd: number;
+	items: { at?: string; kind: "buy" | "sell"; valueUsd?: number; wallet?: string }[];
+}
+
+export interface TraderProfileCard {
+	type: "trader_profile";
+	name: string;
+	audience?: number;
+	bias?: string;
+	profileUrl?: string;
+	windows: {
+		window: "1D" | "7D" | "30D";
+		winRatePct?: number;
+		avgReturnPct?: number;
+		sharpe?: number;
+		positions?: number;
+		confidence?: string | null;
+	}[];
+	openPositions: {
+		asset: string;
+		direction?: string;
+		entry?: number;
+		currentPrice?: number;
+		returnPct?: number;
+		since?: string;
+	}[];
+}
+
+export interface CallsCard {
+	type: "calls";
+	title: string;
+	items: {
+		trader: string;
+		at?: string;
+		post: string;
+		url?: string;
+		calls: { asset: string; direction?: string; price?: number; type?: string }[];
+	}[];
+}
+
+export interface PositioningCard {
+	type: "positioning";
+	asset: string;
+	symbol: string;
+	longPct?: number;
+	shortPct?: number;
+	longCount?: number;
+	shortCount?: number;
+	bias?: string;
+	topLong: string[];
+	topShort: string[];
+}
+
+export interface ThesesCard {
+	type: "theses";
+	asset: string;
+	items: { side: "long" | "short" | "neutral"; title: string; statement: string; backers?: number }[];
+}
+
+export interface SignalsCard {
+	type: "signals";
+	view: "trending" | "smart_money" | "crowd_fade" | "early_opportunities";
+	title: string;
+	items: {
+		asset: string;
+		symbol: string;
+		direction?: string;
+		metrics: { label: string; value: string }[];
+	}[];
+}
+
+export type AgentCard =
+	| { type: "tokens"; title: string; items: TokenCardItem[] }
+	| TokenAuditCard
+	| HoldersCard
+	| TradesCard
+	| WalletCard
+	| ActivityCard
+	| QuoteCard
+	| TradersCard
+	| TraderProfileCard
+	| CallsCard
+	| PositioningCard
+	| ThesesCard
+	| SignalsCard
+	| StocksCard;
+
 /** Another of the user's bots, which this one can hand a question to. */
 export interface Teammate {
 	id: string;
@@ -166,12 +363,18 @@ export interface ToolContext {
 	wallet?: string;
 	/** Mints that appeared in this run's tool results. A swap may only be proposed for one of these. */
 	seenMints: Set<string>;
+	/** Latest USD prices observed during this run, used to catch already-crossed price alerts without extra fetches. */
+	seenPrices?: Map<string, number>;
+	/** Structured visual cards collected from live tool results for the app to render in chat. */
+	cards?: AgentCard[];
 	actions: AgentAction[];
 	/** What the user typed this turn. A send may only go to an address that appears in it. */
 	userMessage?: string;
 	/** The user's other bots, and the questions this answer handed to them. */
 	teammates?: Teammate[];
 	handoffs?: Handoff[];
+	/** Shared external fetch budget across this Worker invocation (prevents hitting Cloudflare's 50-subrequest limit). */
+	subrequests?: { used: number; limit: number };
 	askTeammate?: (
 		teammate: Teammate,
 		question: string,
@@ -247,35 +450,67 @@ function round(value: unknown, digits = 2) {
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// Upstream fetch with an edge cache
+// Upstream fetch with an in-isolate TTL cache & in-flight deduplication (0 Cache API subrequests)
 // ---------------------------------------------------------------------------------------------------------
 
+const MAX_MEMORY_CACHE = 250;
+const memoryCache = new Map<string, { expiresAt: number; value: unknown }>();
+const inFlight = new Map<string, Promise<unknown>>();
+
+function setMemoryCache(key: string, value: unknown, ttlSeconds: number) {
+	if (memoryCache.size >= MAX_MEMORY_CACHE) {
+		const oldest = memoryCache.keys().next().value;
+		if (oldest !== undefined) memoryCache.delete(oldest);
+	}
+	memoryCache.set(key, { expiresAt: Date.now() + ttlSeconds * 1000, value });
+}
+
+function getMemoryCache<T>(key: string): T | undefined {
+	const hit = memoryCache.get(key);
+	if (!hit) return undefined;
+	if (hit.expiresAt <= Date.now()) {
+		memoryCache.delete(key);
+		return undefined;
+	}
+	return hit.value as T;
+}
+
 async function cached<T>(
-	context: ToolContext,
+	_context: ToolContext,
 	key: string,
 	ttl: number,
 	load: () => Promise<T>,
 ): Promise<T> {
-	const cacheKey = new Request(`https://agent-cache.hoot/${encodeURIComponent(key)}`);
-	const hit = await caches.default.match(cacheKey);
-	if (hit) return (await hit.json()) as T;
-	const value = await load();
-	context.ctx.waitUntil(
-		caches.default.put(
-			cacheKey,
-			new Response(JSON.stringify(value), {
-				headers: { "cache-control": `public, max-age=${ttl}` },
-			}),
-		),
-	);
-	return value;
+	const hit = getMemoryCache<T>(key);
+	if (hit !== undefined) return hit;
+	const pending = inFlight.get(key);
+	if (pending) return (await pending) as T;
+	const promise = load().then((value) => {
+		setMemoryCache(key, value, ttl);
+		return value;
+	});
+	inFlight.set(key, promise);
+	try {
+		return await promise;
+	} finally {
+		inFlight.delete(key);
+	}
 }
 
 async function fetchJson<T>(
 	url: string,
 	init: RequestInit = {},
 	label = "The data source",
+	context?: ToolContext,
 ): Promise<T> {
+	if (context?.subrequests) {
+		if (context.subrequests.used >= context.subrequests.limit) {
+			throw new ToolError(
+				"Reached this turn's data lookup budget. Answer using the data already gathered.",
+			);
+		}
+		context.subrequests.used += 1;
+	}
 	let response: Response;
 	try {
 		response = await fetch(url, {
@@ -299,7 +534,7 @@ function coingecko<T>(context: ToolContext, path: string, ttl: number) {
 	const [pathname, query = ""] = path.split("?");
 	const upstream = upstreamFor("onchain", pathname, query ? `?${query}` : "");
 	return cached(context, `cg${path}`, ttl, () =>
-		fetchJson<T>(upstream.url, { headers: upstream.headers }, "CoinGecko"),
+		fetchJson<T>(upstream.url, { headers: upstream.headers }, "CoinGecko", context),
 	);
 }
 
@@ -307,7 +542,7 @@ function coingeckoCore<T>(context: ToolContext, path: string, ttl: number) {
 	const [pathname, query = ""] = path.split("?");
 	const upstream = upstreamFor("core", pathname, query ? `?${query}` : "");
 	return cached(context, `cgc${path}`, ttl, () =>
-		fetchJson<T>(upstream.url, { headers: upstream.headers }, "CoinGecko"),
+		fetchJson<T>(upstream.url, { headers: upstream.headers }, "CoinGecko", context),
 	);
 }
 
@@ -319,6 +554,7 @@ function centaur<T>(context: ToolContext, path: string, ttl: number) {
 			`${CENTAUR}${path}`,
 			{ headers: { "x-api-key": key } },
 			"Centaur",
+			context,
 		);
 		return body.data;
 	});
@@ -328,7 +564,7 @@ function jupiter<T>(context: ToolContext, path: string, ttl: number) {
 	const key = secrets().JUP_API_KEY;
 	if (!key) throw new ToolError("Jupiter is not configured on this backend.");
 	return cached(context, `jup${path}`, ttl, () =>
-		fetchJson<T>(`${JUPITER}${path}`, { headers: { "x-api-key": key } }, "Jupiter"),
+		fetchJson<T>(`${JUPITER}${path}`, { headers: { "x-api-key": key } }, "Jupiter", context),
 	);
 }
 
@@ -347,6 +583,7 @@ function helius(context: ToolContext) {
 						method: "POST",
 					},
 					"Helius",
+					context,
 				),
 			);
 		},
@@ -360,6 +597,7 @@ function helius(context: ToolContext) {
 						method: "POST",
 					},
 					"Helius",
+					context,
 				);
 				if (!body.result) throw new ToolError(`Helius: ${body.error?.message ?? "no result"}.`);
 				return body.result;
@@ -370,6 +608,84 @@ function helius(context: ToolContext) {
 
 function seen(context: ToolContext, ...mints: (string | null | undefined)[]) {
 	for (const mint of mints) if (mint && ADDRESS.test(mint)) context.seenMints.add(mint);
+}
+
+function seenPrice(context: ToolContext, mint: string | null | undefined, price: unknown) {
+	const value = num(price);
+	if (mint && ADDRESS.test(mint) && value && value > 0) {
+		context.seenPrices?.set(mint, value);
+	}
+}
+
+function cleanImage(url: unknown) {
+	return typeof url === "string" && /^https:\/\//.test(url) ? url.slice(0, 300) : undefined;
+}
+
+function pushCard(context: ToolContext, card: AgentCard) {
+	if (!context.cards) return;
+	const existing = context.cards.findIndex((item) => item.type === card.type);
+	if (existing >= 0) context.cards[existing] = card;
+	else if (context.cards.length < 6) context.cards.push(card);
+}
+
+function addTokensCard(context: ToolContext, title: string, items: TokenCardItem[]) {
+	if (!context.cards || !items.length) return;
+	const deduped = items
+		.filter((item, index, all) => ADDRESS.test(item.mint) && all.findIndex((x) => x.mint === item.mint) === index)
+		.slice(0, 5);
+	if (!deduped.length) return;
+	// Replace an existing card with the same title so retried tool calls do not duplicate cards.
+	const existing = context.cards.findIndex((card) => card.type === "tokens" && card.title === title);
+	const next: AgentCard = { items: deduped, title, type: "tokens" };
+	if (existing >= 0) context.cards[existing] = next;
+	else if (context.cards.length < 4) context.cards.push(next);
+}
+
+function addAuditCard(context: ToolContext, card: TokenAuditCard) {
+	if (!context.cards) return;
+	// Drop a single-token search card for the same mint so "is BONK safe?" renders one clean audit card.
+	for (let i = context.cards.length - 1; i >= 0; i--) {
+		const item = context.cards[i];
+		if (item.type === "tokens" && item.items.length === 1 && item.items[0].mint === card.mint) {
+			context.cards.splice(i, 1);
+		}
+	}
+	const existing = context.cards.findIndex((item) => item.type === "audit" && item.mint === card.mint);
+	if (existing >= 0) {
+		const prev = context.cards[existing] as TokenAuditCard;
+		context.cards[existing] = { ...prev, ...card, topHolders: card.topHolders ?? prev.topHolders };
+	} else if (context.cards.length < 4) {
+		context.cards.push(card);
+	}
+}
+
+function computeRiskScore(input: {
+	mintAuth: string;
+	freezeAuth: string;
+	honeypot: string;
+	top10Pct?: number;
+	devHoldingPct?: number;
+	liquidityUsd?: number;
+	fdvUsd?: number;
+	holders?: number;
+}) {
+	let risk = 0;
+	if (input.mintAuth === "yes") risk += 30;
+	if (input.freezeAuth === "yes") risk += 25;
+	if (input.mintAuth === "unknown" || input.freezeAuth === "unknown") risk += 10;
+	if (input.honeypot === "yes") risk += 40;
+	if (input.top10Pct === undefined) risk += 10;
+	else if (input.top10Pct > 60) risk += 30;
+	else if (input.top10Pct > 35) risk += 15;
+	if (input.devHoldingPct !== undefined && input.devHoldingPct > 10) risk += 15;
+	if (input.liquidityUsd !== undefined) {
+		if (input.liquidityUsd < 10_000) risk += 20;
+		else if (input.fdvUsd && input.fdvUsd > 0 && input.liquidityUsd / input.fdvUsd < 0.02) risk += 10;
+	}
+	if (input.holders !== undefined && input.holders < 200) risk += 10;
+	const score = Math.min(100, risk);
+	const level: "low" | "medium" | "high" = score >= 60 ? "high" : score >= 30 ? "medium" : "low";
+	return { level, score };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -388,12 +704,14 @@ function pools(raw: PoolList, context: ToolContext) {
 		const base = tokens.get(r.base_token?.data?.id);
 		const mint = base?.address ?? String(r.base_token?.data?.id ?? "").replace("solana_", "");
 		seen(context, mint);
+		seenPrice(context, mint, a.base_token_price_usd);
 		const created = Date.parse(a.pool_created_at);
 		return {
 			ageMinutes: Number.isFinite(created) ? Math.round((Date.now() - created) / 60000) : null,
 			buys1h: num(a.transactions?.h1?.buys),
 			dex: r.dex?.data?.id,
 			fdvUsd: round(a.fdv_usd, 0),
+			image: cleanImage(base?.image_url),
 			liquidityUsd: round(a.reserve_in_usd, 0),
 			mint,
 			name: a.name,
@@ -409,25 +727,53 @@ function pools(raw: PoolList, context: ToolContext) {
 	});
 }
 
-async function assetId(context: ToolContext, query: string) {
-	if (/^\d+$/.test(query)) return Number(query);
+function poolToCard(pool: ReturnType<typeof pools>[number]): TokenCardItem {
+	const symbol = String(pool.symbol || String(pool.name ?? "").split(" / ")[0] || "TOKEN").slice(0, 16);
+	return {
+		...(pool.ageMinutes !== null ? { ageMinutes: pool.ageMinutes } : {}),
+		...(pool.buys1h !== null ? { buys1h: pool.buys1h } : {}),
+		...(typeof pool.dex === "string" ? { dex: pool.dex } : {}),
+		...(pool.fdvUsd !== null ? { fdvUsd: pool.fdvUsd } : {}),
+		...(pool.image ? { image: pool.image } : {}),
+		...(pool.liquidityUsd !== null ? { liquidityUsd: pool.liquidityUsd } : {}),
+		mint: pool.mint,
+		name: String(pool.name ?? symbol).slice(0, 48),
+		...(typeof pool.pool === "string" ? { pool: pool.pool } : {}),
+		...(pool.priceChange1hPct !== null ? { change1hPct: pool.priceChange1hPct } : {}),
+		...(pool.priceChange24hPct !== null ? { change24hPct: pool.priceChange24hPct } : {}),
+		...(pool.priceUsd !== null ? { priceUsd: pool.priceUsd } : {}),
+		...(pool.sells1h !== null ? { sells1h: pool.sells1h } : {}),
+		symbol,
+		...(pool.volume1hUsd !== null ? { volume1hUsd: pool.volume1hUsd } : {}),
+		...(pool.volume24hUsd !== null ? { volume24hUsd: pool.volume24hUsd } : {}),
+	};
+}
+
+async function assetLookup(context: ToolContext, query: string) {
+	if (/^\d+$/.test(query)) return { id: Number(query), label: null as string | null };
 	const data = await centaur<{
 		results: { id: number; name: string; symbol: string; assetClass: string }[];
 	}>(context, `/assets?search=${encodeURIComponent(query)}&limit=5`, 3600);
 	const exact = data.results.find((item) => item.symbol?.toLowerCase() === query.toLowerCase());
 	const match = exact ?? data.results[0];
 	if (!match) throw new ToolError(`Centaur has no asset matching "${query}".`);
-	return match.id;
+	return { id: match.id, label: `${match.name} (${match.symbol})` };
 }
 
-/** Centaur only accepts slugs as references, so names and handles are looked up first. */
+async function assetId(context: ToolContext, query: string) {
+	return (await assetLookup(context, query)).id;
+}
+
+/** Centaur only accepts numeric trader IDs on most endpoints, so names and handles are looked up first. */
 async function traderId(context: ToolContext, query: string) {
 	if (/^\d+$/.test(query)) return Number(query);
 	const handle = query.replace(/^@/, "");
+	const lower = handle.toLowerCase();
+	const cachedId = getMemoryCache<number>(`ct:traderId:${lower}`);
+	if (cachedId !== undefined) return cachedId;
 	const data = await centaur<{
 		results: { id: number; name: string; slug: string; source?: { handle?: string } }[];
 	}>(context, `/traders?search=${encodeURIComponent(handle)}&limit=5`, 3600);
-	const lower = handle.toLowerCase();
 	const exact = data.results.find(
 		(item) =>
 			item.name?.toLowerCase() === lower ||
@@ -436,6 +782,7 @@ async function traderId(context: ToolContext, query: string) {
 	);
 	const match = exact ?? data.results[0];
 	if (!match) throw new ToolError(`Centaur tracks no trader matching "${query}".`);
+	setMemoryCache(`ct:traderId:${lower}`, match.id, 3600);
 	return match.id;
 }
 
@@ -444,12 +791,20 @@ async function traderNames(context: ToolContext, ids: number[]) {
 	const data = await centaur<{
 		results: { traderId: number; source?: { displayName?: string; handle?: string } }[];
 	}>(context, `/traders/stats?traderIds=${[...new Set(ids)].slice(0, 50).join(",")}`, 3600);
-	return new Map(
-		data.results.map((item) => [
-			item.traderId,
-			item.source?.displayName || item.source?.handle || `trader ${item.traderId}`,
-		]),
-	);
+	const map = new Map<number, string>();
+	for (const item of data.results) {
+		const label = item.source?.displayName || item.source?.handle || `trader ${item.traderId}`;
+		map.set(item.traderId, label);
+		if (item.source?.displayName)
+			setMemoryCache(`ct:traderId:${item.source.displayName.toLowerCase()}`, item.traderId, 3600);
+		if (item.source?.handle)
+			setMemoryCache(
+				`ct:traderId:${item.source.handle.replace(/^@/, "").toLowerCase()}`,
+				item.traderId,
+				3600,
+			);
+	}
+	return map;
 }
 
 async function assetNames(context: ToolContext, ids: number[]) {
@@ -479,6 +834,7 @@ const object = (properties: Record<string, unknown>, required: string[] = []) =>
 const str = (description: string) => ({ description, type: "string" });
 const int = (description: string) => ({ description, type: "integer" });
 const number = (description: string) => ({ description, type: "number" });
+const bool = (description: string) => ({ description, type: "boolean" });
 
 export const TOOLS: Tool[] = [
 	{
@@ -493,8 +849,9 @@ export const TOOLS: Tool[] = [
 				`/tokens/v2/search?query=${encodeURIComponent(query)}`,
 				120,
 			);
-			return results.slice(0, 5).map((token) => {
+			const matches = results.slice(0, 5).map((token) => {
 				seen(context, token.id);
+				seenPrice(context, token.id, token.usdPrice);
 				return {
 					audit: token.audit
 						? {
@@ -515,6 +872,47 @@ export const TOOLS: Tool[] = [
 					verified: token.isVerified ?? false,
 				};
 			});
+			const cardItems: TokenCardItem[] = results.slice(0, 4).map((token, idx) => {
+				const item = matches[idx];
+				return {
+					...(item.marketCapUsd !== null ? { fdvUsd: item.marketCapUsd } : {}),
+					...(cleanImage(token.icon) ? { image: cleanImage(token.icon) } : {}),
+					...(item.liquidityUsd !== null ? { liquidityUsd: item.liquidityUsd } : {}),
+					...(item.audit?.freezeAuthorityDisabled !== undefined
+						? { freezeAuthorityDisabled: Boolean(item.audit.freezeAuthorityDisabled) }
+						: {}),
+					...(item.audit?.mintAuthorityDisabled !== undefined
+						? { mintAuthorityDisabled: Boolean(item.audit.mintAuthorityDisabled) }
+						: {}),
+					...(item.audit?.topHoldersPercentage !== null && item.audit?.topHoldersPercentage !== undefined
+						? { topHoldersPct: item.audit.topHoldersPercentage }
+						: {}),
+					mint: item.mint,
+					name: String(item.name ?? item.symbol ?? "").slice(0, 48),
+					...(item.priceChange24hPct !== null ? { change24hPct: item.priceChange24hPct } : {}),
+					...(item.priceUsd !== null ? { priceUsd: item.priceUsd } : {}),
+					symbol: String(item.symbol ?? "TOKEN").slice(0, 16),
+					verified: Boolean(item.verified),
+				};
+			});
+			// Flag genuine name ambiguity deterministically so non-reasoning models reliably call ask_user.
+			if (!ADDRESS.test(query) && matches.length >= 2) {
+				const topLiq = matches[0].liquidityUsd ?? 0;
+				const secondLiq = matches[1].liquidityUsd ?? 0;
+				const topVerifiedOnly = matches[0].verified && !matches[1].verified;
+				const dominant = (topVerifiedOnly && topLiq >= secondLiq * 2) || (secondLiq > 0 ? topLiq >= secondLiq * 5 : topLiq > 0);
+				if (!dominant) {
+					addTokensCard(context, `Matches for “${query}”`, cardItems);
+					return {
+						ambiguous: true,
+						hint: "Multiple tokens match with comparable liquidity. If acting on this token (alert, swap, order), call ask_user so the user picks which one.",
+						matches,
+					};
+				}
+			}
+			// Clear single match: attach a card for the top token so price/lookup queries render visually.
+			if (cardItems.length) addTokensCard(context, cardItems[0].symbol, [cardItems[0]]);
+			return matches;
 		},
 		source: "Jupiter",
 	},
@@ -540,17 +938,63 @@ export const TOOLS: Tool[] = [
 			]);
 			const m = market.data.attributes;
 			const i = info?.data.attributes ?? {};
+			seenPrice(context, mint, m.price_usd);
+			const mintAuth = String(i.mint_authority ?? "unknown");
+			const freezeAuth = String(i.freeze_authority ?? "unknown");
+			const honeypot = String(i.is_honeypot ?? "unknown");
+			const top10Pct = round(i.holders?.distribution_percentage?.top_10) ?? undefined;
+			const devHoldingPct = round(i.developer_holding_percentage) ?? undefined;
+			const liquidityUsd = round(m.total_reserve_in_usd, 0) ?? undefined;
+			const fdvUsd = round(m.fdv_usd, 0) ?? undefined;
+			const marketCapUsd = round(m.market_cap_usd, 0) ?? undefined;
+			const volume24hUsd = round(m.volume_usd?.h24, 0) ?? undefined;
+			const holders = num(i.holders?.count) ?? undefined;
+			const priceUsd = round(m.price_usd) ?? undefined;
+			const trustScore = round(i.gt_score, 0) ?? undefined;
+			const { level, score } = computeRiskScore({
+				devHoldingPct,
+				fdvUsd,
+				freezeAuth,
+				holders,
+				honeypot,
+				liquidityUsd,
+				mintAuth,
+				top10Pct,
+			});
+			addAuditCard(context, {
+				...(devHoldingPct !== undefined ? { devHoldingPct } : {}),
+				...(fdvUsd !== undefined ? { fdvUsd } : {}),
+				freezeAuth,
+				...(holders !== undefined ? { holders } : {}),
+				honeypot,
+				...(cleanImage(m.image_url ?? i.image_url) ? { image: cleanImage(m.image_url ?? i.image_url) } : {}),
+				...(liquidityUsd !== undefined ? { liquidityUsd } : {}),
+				...(marketCapUsd !== undefined ? { marketCapUsd } : {}),
+				mint,
+				mintAuth,
+				name: String(m.name ?? m.symbol ?? "Token").slice(0, 48),
+				...(market.included?.[0]?.attributes?.address ? { pool: String(market.included[0].attributes.address) } : {}),
+				...(priceUsd !== undefined ? { priceUsd } : {}),
+				riskLevel: level,
+				riskScore: score,
+				symbol: String(m.symbol ?? "TOKEN").slice(0, 16),
+				...(top10Pct !== undefined ? { top10Pct } : {}),
+				...(trustScore !== undefined ? { trustScore } : {}),
+				type: "audit",
+				verified: Boolean(i.gt_verified),
+				...(volume24hUsd !== undefined ? { volume24hUsd } : {}),
+			});
 			return {
 				authorities: {
-					freeze: i.freeze_authority ?? "unknown",
-					mint: i.mint_authority ?? "unknown",
+					freeze: freezeAuth,
+					mint: mintAuth,
 				},
-				developerHoldingPct: round(i.developer_holding_percentage),
-				fdvUsd: round(m.fdv_usd, 0),
-				holders: num(i.holders?.count),
-				honeypot: i.is_honeypot ?? "unknown",
-				liquidityUsd: round(m.total_reserve_in_usd, 0),
-				marketCapUsd: round(m.market_cap_usd, 0),
+				developerHoldingPct: devHoldingPct ?? null,
+				fdvUsd: fdvUsd ?? null,
+				holders: holders ?? null,
+				honeypot,
+				liquidityUsd: liquidityUsd ?? null,
+				marketCapUsd: marketCapUsd ?? null,
 				mint,
 				name: m.name,
 				pools: (market.included ?? []).slice(0, 3).map((pool) => ({
@@ -559,7 +1003,7 @@ export const TOOLS: Tool[] = [
 					name: pool.attributes.name,
 					pool: pool.attributes.address,
 				})),
-				priceUsd: round(m.price_usd),
+				priceUsd: priceUsd ?? null,
 				socials: [
 					i.twitter_handle && `x.com/${i.twitter_handle}`,
 					i.telegram_handle && `t.me/${i.telegram_handle}`,
@@ -568,10 +1012,10 @@ export const TOOLS: Tool[] = [
 					.filter(Boolean)
 					.slice(0, 4),
 				symbol: m.symbol,
-				top10HolderPct: round(i.holders?.distribution_percentage?.top_10),
-				trustScore: round(i.gt_score, 0),
+				top10HolderPct: top10Pct ?? null,
+				trustScore: trustScore ?? null,
 				verified: Boolean(i.gt_verified),
-				volume24hUsd: round(m.volume_usd?.h24, 0),
+				volume24hUsd: volume24hUsd ?? null,
 			};
 		},
 		source: "CoinGecko",
@@ -588,12 +1032,47 @@ export const TOOLS: Tool[] = [
 				`/networks/solana/tokens/${mint}/top_holders`,
 				300,
 			);
-			return (raw.data.attributes.holders ?? []).slice(0, 10).map((holder) => ({
+			const holders = (raw.data.attributes.holders ?? []).slice(0, 10).map((holder) => ({
 				address: holder.address,
 				label: holder.label ?? null,
 				percentage: round(holder.percentage),
 				valueUsd: round(holder.value, 0),
 			}));
+			const auditCard = context.cards?.find(
+				(card): card is TokenAuditCard => card.type === "audit" && card.mint === mint,
+			);
+			const cleanHolders = holders
+				.filter((h) => h.percentage !== null)
+				.map((h) => ({
+					address: String(h.address ?? ""),
+					...(h.label ? { label: String(h.label).slice(0, 32) } : {}),
+					percentage: h.percentage!,
+					...(h.valueUsd !== null ? { valueUsd: h.valueUsd } : {}),
+				}));
+			if (auditCard && cleanHolders.length) {
+				auditCard.topHolders = cleanHolders.slice(0, 5);
+			} else if (cleanHolders.length) {
+				const top5Pct = Number(
+					cleanHolders
+						.slice(0, 5)
+						.reduce((sum, item) => sum + item.percentage, 0)
+						.toFixed(1),
+				);
+				const top10Pct = Number(
+					cleanHolders
+						.slice(0, 10)
+						.reduce((sum, item) => sum + item.percentage, 0)
+						.toFixed(1),
+				);
+				pushCard(context, {
+					items: cleanHolders.slice(0, 8),
+					mint,
+					top10Pct,
+					top5Pct,
+					type: "holders",
+				});
+			}
+			return holders;
 		},
 		source: "CoinGecko",
 	},
@@ -622,7 +1101,7 @@ export const TOOLS: Tool[] = [
 			const minLiquidity = amount(args, "min_liquidity_usd") ?? 0;
 			const minVolume = amount(args, "min_volume_1h_usd") ?? 0;
 			const maxAge = amount(args, "max_age_minutes") ?? Infinity;
-			return pages
+			const list = pages
 				.flatMap((page) => pools(page, context))
 				.filter(
 					(pool) =>
@@ -632,6 +1111,8 @@ export const TOOLS: Tool[] = [
 						(!keyword || String(pool.name).toLowerCase().includes(keyword)),
 				)
 				.slice(0, count(args, "limit", 10, 15));
+			if (list.length) addTokensCard(context, "New Solana Pools", list.map(poolToCard));
+			return list.map(({ image: _image, ...rest }) => rest);
 		},
 		source: "CoinGecko",
 	},
@@ -645,7 +1126,9 @@ export const TOOLS: Tool[] = [
 				"/networks/solana/trending_pools?include=base_token&page=1",
 				60,
 			);
-			return pools(raw, context).slice(0, count(args, "limit", 10, 15));
+			const list = pools(raw, context).slice(0, count(args, "limit", 10, 15));
+			if (list.length) addTokensCard(context, "Trending on Solana", list.map(poolToCard));
+			return list.map(({ image: _image, ...rest }) => rest);
 		},
 		source: "CoinGecko",
 	},
@@ -663,12 +1146,44 @@ export const TOOLS: Tool[] = [
 				`/networks/solana/pools/${pool}/trades`,
 				20,
 			);
-			return raw.data.slice(0, 15).map(({ attributes: t }) => ({
+			const trades = raw.data.slice(0, 15).map(({ attributes: t }) => ({
 				at: t.block_timestamp,
 				kind: t.kind,
 				valueUsd: round(t.volume_in_usd, 0),
 				wallet: t.tx_from_address,
 			}));
+			if (trades.length) {
+				let buyCount = 0;
+				let sellCount = 0;
+				let buyVolumeUsd = 0;
+				let sellVolumeUsd = 0;
+				for (const item of trades) {
+					const isBuy = String(item.kind ?? "").toLowerCase() === "buy";
+					const usd = item.valueUsd ?? 0;
+					if (isBuy) {
+						buyCount += 1;
+						buyVolumeUsd += usd;
+					} else {
+						sellCount += 1;
+						sellVolumeUsd += usd;
+					}
+				}
+				pushCard(context, {
+					buyCount,
+					buyVolumeUsd: Math.round(buyVolumeUsd),
+					items: trades.slice(0, 8).map((item) => ({
+						...(item.at ? { at: String(item.at).slice(0, 32) } : {}),
+						kind: String(item.kind ?? "").toLowerCase() === "buy" ? "buy" : "sell",
+						...(item.valueUsd !== null ? { valueUsd: item.valueUsd } : {}),
+						...(item.wallet ? { wallet: String(item.wallet).slice(0, 44) } : {}),
+					})),
+					pool,
+					sellCount,
+					sellVolumeUsd: Math.round(sellVolumeUsd),
+					type: "trades",
+				});
+			}
+			return trades;
 		},
 		source: "CoinGecko",
 	},
@@ -690,15 +1205,21 @@ export const TOOLS: Tool[] = [
 				20,
 			);
 			return Object.fromEntries(
-				mints.map((mint) => [
-					mint,
-					raw[mint]
-						? {
-								priceChange24hPct: round(raw[mint].priceChange24h),
-								priceUsd: round(raw[mint].usdPrice),
-							}
-						: null,
-				]),
+				mints.map((mint) => {
+					if (raw[mint]) {
+						seen(context, mint);
+						seenPrice(context, mint, raw[mint].usdPrice);
+					}
+					return [
+						mint,
+						raw[mint]
+							? {
+									priceChange24hPct: round(raw[mint].priceChange24h),
+									priceUsd: round(raw[mint].usdPrice),
+								}
+							: null,
+					];
+				}),
 			);
 		},
 		source: "Jupiter",
@@ -734,11 +1255,33 @@ export const TOOLS: Tool[] = [
 				})
 				.sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0));
 			const native = result.nativeBalance;
+			const solAmount = native ? (round((native.lamports ?? 0) / 1e9, 4) ?? undefined) : undefined;
+			const solUsd = native ? (round(native.total_price, 0) ?? undefined) : undefined;
+			const totalUsd =
+				(solUsd ?? 0) + tokens.reduce((sum, item) => sum + (item.valueUsd ?? 0), 0);
+			pushCard(context, {
+				holdings: [
+					...(solAmount !== undefined
+						? [{ amount: solAmount, mint: SOL_MINT, symbol: "SOL", ...(solUsd !== undefined ? { valueUsd: solUsd } : {}) }]
+						: []),
+					...tokens.slice(0, 6).map((item) => ({
+						amount: item.amount ?? 0,
+						mint: item.mint,
+						symbol: String(item.symbol || item.mint.slice(0, 5)).slice(0, 14),
+						...(item.valueUsd !== null ? { valueUsd: item.valueUsd } : {}),
+					})),
+				],
+				...(solAmount !== undefined ? { solAmount } : {}),
+				...(solUsd !== undefined ? { solUsd } : {}),
+				totalUsd: Math.round(totalUsd),
+				type: "wallet",
+				wallet,
+			});
 			return {
 				sol: native
 					? {
-							amount: round((native.lamports ?? 0) / 1e9, 4),
-							valueUsd: round(native.total_price, 0),
+							amount: solAmount ?? null,
+							valueUsd: solUsd ?? null,
 						}
 					: null,
 				tokenCount: tokens.length,
@@ -764,7 +1307,7 @@ export const TOOLS: Tool[] = [
 				{ address: wallet, commitment: "confirmed", limit, sortOrder: "desc" },
 				30,
 			);
-			return page.data.map(({ parsed, signature }) => {
+			const events = page.data.map(({ parsed, signature }) => {
 				for (const transfer of parsed?.tokenTransfers ?? []) seen(context, transfer.mint);
 				// The full address wastes the model's context; the wallet is "this wallet".
 				const description = String(parsed?.summary?.description ?? "")
@@ -779,6 +1322,21 @@ export const TOOLS: Tool[] = [
 					type: parsed?.summary?.type ?? null,
 				};
 			});
+			if (events.length) {
+				pushCard(context, {
+					items: events.slice(0, 6).map((ev) => ({
+						...(ev.at ? { at: ev.at } : {}),
+						description: ev.description || `${ev.type ?? "Transaction"}`,
+						failed: ev.failed,
+						...(ev.protocol ? { protocol: String(ev.protocol).slice(0, 20) } : {}),
+						signature: ev.signature,
+						...(ev.type ? { type: String(ev.type).slice(0, 20) } : {}),
+					})),
+					type: "activity",
+					wallet,
+				});
+			}
+			return events;
 		},
 		source: "Helius",
 	},
@@ -801,27 +1359,47 @@ export const TOOLS: Tool[] = [
 			const output = address({ m: resolve(args.output_mint) }, "m");
 			const size = amount(args, "amount");
 			if (!size) throw new ToolError("amount must be positive.");
-			const decimals = async (mint: string) =>
+			const tokenMeta = async (mint: string) =>
 				mint === SOL_MINT
-					? 9
+					? { decimals: 9, symbol: "SOL" }
 					: mint === USDC_MINT
-						? 6
-						: ((await jupiter<Attrs[]>(context, `/tokens/v2/search?query=${mint}`, 3600))[0]
-								?.decimals ?? null);
-			const [inDecimals, outDecimals] = await Promise.all([decimals(input), decimals(output)]);
-			if (inDecimals === null || outDecimals === null) throw new ToolError("Unknown token.");
-			const raw = BigInt(Math.round(size * 10 ** inDecimals)).toString();
+						? { decimals: 6, symbol: "USDC" }
+						: (() =>
+								jupiter<Attrs[]>(context, `/tokens/v2/search?query=${mint}`, 3600).then((rows) =>
+									rows[0]?.decimals != null
+										? { decimals: Number(rows[0].decimals), symbol: String(rows[0].symbol ?? mint.slice(0, 5)) }
+										: null,
+								))();
+			const [inMeta, outMeta] = await Promise.all([tokenMeta(input), tokenMeta(output)]);
+			if (!inMeta || !outMeta) throw new ToolError("Unknown token.");
+			const raw = BigInt(Math.round(size * 10 ** inMeta.decimals)).toString();
 			const quote = await jupiter<Attrs>(
 				context,
 				`/swap/v1/quote?inputMint=${input}&outputMint=${output}&amount=${raw}&slippageBps=50`,
 				15,
 			);
 			seen(context, output);
+			const outAmount = round(Number(quote.outAmount) / 10 ** outMeta.decimals, 6) ?? 0;
+			const impact = round(Number(quote.priceImpactPct) * 100, 3);
+			const route: string[] = (quote.routePlan ?? [])
+				.map((step: Attrs) => step.swapInfo?.label)
+				.filter((label: unknown): label is string => typeof label === "string" && label.length > 0);
+			pushCard(context, {
+				inputAmount: size,
+				inputMint: input,
+				inputSymbol: inMeta.symbol.slice(0, 16),
+				outputAmount: outAmount,
+				outputMint: output,
+				outputSymbol: outMeta.symbol.slice(0, 16),
+				...(impact !== null ? { priceImpactPct: impact } : {}),
+				route: [...new Set<string>(route)].slice(0, 4),
+				type: "quote",
+			});
 			return {
 				in: size,
-				out: round(Number(quote.outAmount) / 10 ** outDecimals, 6),
-				priceImpactPct: round(Number(quote.priceImpactPct) * 100, 3),
-				route: (quote.routePlan ?? []).map((step: Attrs) => step.swapInfo?.label).filter(Boolean),
+				out: outAmount,
+				priceImpactPct: impact,
+				route,
 				// The model often stops at the quote. Saying plainly that nothing is attached gets the button added.
 				swapButton: context.allowed.has("propose_swap")
 					? "Not attached. This is only a quote; propose_swap attaches the button the user signs."
@@ -837,7 +1415,7 @@ export const TOOLS: Tool[] = [
 		parameters: object({ limit: int("How many, at most 15") }),
 		async run(args, context) {
 			const raw = await coingeckoCore<Attrs[]>(context, "/rwas/markets?per_page=50", 120);
-			return raw
+			const list = raw
 				.filter((item) => item.asset_type === "stock")
 				.slice(0, count(args, "limit", 10, 15))
 				.map((item) => ({
@@ -849,6 +1427,19 @@ export const TOOLS: Tool[] = [
 					tokenizedPriceUsd: round(item.tokenized_market_data?.current_price ?? item.current_price),
 					volume24hUsd: round(item.tokenized_market_data?.total_volume, 0),
 				}));
+			if (list.length) {
+				pushCard(context, {
+					items: list.slice(0, 6).map((item) => ({
+						...(item.change24hPct !== null ? { change24hPct: item.change24hPct } : {}),
+						name: String(item.name ?? item.symbol).slice(0, 40),
+						...(item.tokenizedPriceUsd !== null ? { priceUsd: item.tokenizedPriceUsd } : {}),
+						symbol: item.symbol.slice(0, 12),
+						...(item.volume24hUsd !== null ? { volume24hUsd: item.volume24hUsd } : {}),
+					})),
+					type: "stocks",
+				});
+			}
+			return list;
 		},
 		source: "CoinGecko",
 	},
@@ -871,7 +1462,7 @@ export const TOOLS: Tool[] = [
 			if (asset) query.set("assetIds", String(await assetId(context, asset)));
 			if (trader) query.set("traderIds", String(await traderId(context, trader)));
 			const data = await centaur<{ results: Attrs[] }>(context, `/feed?${query}`, 60);
-			return data.results.map((item) => ({
+			const list = data.results.map((item) => ({
 				at: item.writtenAt,
 				calls: [...(item.events ?? []), ...(item.views ?? [])].slice(0, 4).map((call: Attrs) => ({
 					asset: call.asset?.symbol ?? call.asset?.name ?? null,
@@ -883,6 +1474,34 @@ export const TOOLS: Tool[] = [
 				trader: item.trader?.name ?? item.source?.identity?.displayName ?? null,
 				url: item.source?.url ?? null,
 			}));
+			if (list.length) {
+				pushCard(context, {
+					items: list.slice(0, 5).map((item) => ({
+						...(item.at ? { at: String(item.at).slice(0, 32) } : {}),
+						calls: item.calls
+							.filter((c) => Boolean(c.asset))
+							.slice(0, 3)
+							.map((c) => ({
+								asset: String(c.asset).slice(0, 16),
+								...(c.direction ? { direction: String(c.direction).slice(0, 12) } : {}),
+								...(c.price !== null ? { price: c.price } : {}),
+								...(c.type ? { type: String(c.type).slice(0, 12) } : {}),
+							})),
+						post: item.post.slice(0, 180),
+						trader: String(item.trader ?? "Public Trader").slice(0, 32),
+						...(typeof item.url === "string" && item.url.startsWith("https://")
+							? { url: item.url.slice(0, 200) }
+							: {}),
+					})),
+					title: trader
+						? `${trader} Calls`
+						: asset
+							? `${asset.toUpperCase()} KOL Calls`
+							: "Latest KOL Alpha Calls",
+					type: "calls",
+				});
+			}
+			return list;
 		},
 		source: "Centaur",
 	},
@@ -892,10 +1511,10 @@ export const TOOLS: Tool[] = [
 		name: "asset_positioning",
 		parameters: object({ asset: str("Asset symbol or name, e.g. 'SOL'") }, ["asset"]),
 		async run(args, context) {
-			const id = await assetId(context, text(args, "asset"));
+			const asset = await assetLookup(context, text(args, "asset"));
 			const data = await centaur<{ results: Attrs[] }>(
 				context,
-				`/assets/stats?assetIds=${id}`,
+				`/assets/stats?assetIds=${asset.id}`,
 				300,
 			);
 			const summary = data.results[0]?.summary;
@@ -904,11 +1523,55 @@ export const TOOLS: Tool[] = [
 				...(summary.topTraderIds?.long ?? []),
 				...(summary.topTraderIds?.short ?? []),
 			]);
+			const assetLabel =
+				String(asset.label ?? (await assetNames(context, [asset.id])).get(asset.id) ?? text(args, "asset"));
+			const symbolMatch = /\(([^)]+)\)/.exec(assetLabel);
+			const symbol = (symbolMatch?.[1] ?? text(args, "asset")).toUpperCase().slice(0, 16);
+			const mp = (summary.marketPositioning ?? {}) as Attrs;
+			const longCount = num(mp.longCount ?? mp.longTraders ?? mp.long ?? mp.bulls) ?? undefined;
+			const shortCount = num(mp.shortCount ?? mp.shortTraders ?? mp.short ?? mp.bears) ?? undefined;
+			let longPct = num(mp.longPercentage ?? mp.longPct ?? mp.bullishPercentage) ?? undefined;
+			let shortPct = num(mp.shortPercentage ?? mp.shortPct ?? mp.bearishPercentage) ?? undefined;
+			if (longPct === undefined && shortPct === undefined && longCount !== undefined && shortCount !== undefined) {
+				const total = longCount + shortCount;
+				if (total > 0) {
+					longPct = Math.round((longCount / total) * 100);
+					shortPct = 100 - longPct;
+				}
+			} else if (longPct !== undefined && shortPct === undefined) {
+				shortPct = Math.max(0, Math.round(100 - longPct));
+			} else if (shortPct !== undefined && longPct === undefined) {
+				longPct = Math.max(0, Math.round(100 - shortPct));
+			}
+			const topLong = (summary.topTraderIds?.long ?? [])
+				.map((trader: number) => names.get(trader))
+				.filter((name: unknown): name is string => typeof name === "string");
+			const topShort = (summary.topTraderIds?.short ?? [])
+				.map((trader: number) => names.get(trader))
+				.filter((name: unknown): name is string => typeof name === "string");
+			pushCard(context, {
+				asset: assetLabel.slice(0, 40),
+				...(typeof mp.label === "string"
+					? { bias: mp.label.slice(0, 24) }
+					: typeof mp.bias === "string"
+						? { bias: mp.bias.slice(0, 24) }
+						: typeof mp.sentiment === "string"
+							? { bias: mp.sentiment.slice(0, 24) }
+							: {}),
+				...(longCount !== undefined ? { longCount: Math.round(longCount) } : {}),
+				...(longPct !== undefined ? { longPct: Math.round(longPct) } : {}),
+				...(shortCount !== undefined ? { shortCount: Math.round(shortCount) } : {}),
+				...(shortPct !== undefined ? { shortPct: Math.round(shortPct) } : {}),
+				symbol,
+				topLong: topLong.slice(0, 5),
+				topShort: topShort.slice(0, 5),
+				type: "positioning",
+			});
 			return {
-				asset: (await assetNames(context, [id])).get(id) ?? id,
+				asset: assetLabel,
 				positioning: summary.marketPositioning,
-				topLong: (summary.topTraderIds?.long ?? []).map((trader: number) => names.get(trader)),
-				topShort: (summary.topTraderIds?.short ?? []).map((trader: number) => names.get(trader)),
+				topLong,
+				topShort,
 			};
 		},
 		source: "Centaur",
@@ -919,27 +1582,53 @@ export const TOOLS: Tool[] = [
 		name: "asset_theses",
 		parameters: object({ asset: str("Asset symbol or name") }, ["asset"]),
 		async run(args, context) {
-			const id = await assetId(context, text(args, "asset"));
+			const queryAsset = text(args, "asset");
+			const asset = await assetLookup(context, queryAsset);
 			const data = await centaur<{ theses?: Attrs[] }>(
 				context,
-				`/assets/${id}/theses?limit=6&state=live`,
+				`/assets/${asset.id}/theses?limit=6&state=live`,
 				600,
 			);
-			return (data.theses ?? []).map((thesis) => ({
+			const list = (data.theses ?? []).map((thesis) => ({
 				backers: thesis.backerCount,
 				side: thesis.side,
 				statement: String(thesis.statement ?? "").slice(0, 260),
 				title: thesis.title,
 			}));
+			if (list.length) {
+				pushCard(context, {
+					asset: (asset.label ?? queryAsset.toUpperCase()).slice(0, 40),
+					items: list.slice(0, 6).map((item) => {
+						const rawSide = String(item.side ?? "").toLowerCase();
+						const side: "long" | "short" | "neutral" =
+							rawSide.includes("long") || rawSide.includes("bull")
+								? "long"
+								: rawSide.includes("short") || rawSide.includes("bear")
+									? "short"
+									: "neutral";
+						return {
+							...(typeof item.backers === "number" ? { backers: item.backers } : {}),
+							side,
+							statement: item.statement.slice(0, 180),
+							title: String(item.title ?? "Market Thesis").slice(0, 72),
+						};
+					}),
+					type: "theses",
+				});
+			}
+			return list;
 		},
 		source: "Centaur",
 	},
 	{
 		description:
-			"Best or most active public traders. Performance metrics (win_rate, avg_return, median_return, sharpe_ratio) rank positions opened 30 to 75 days ago, the most recent ones with a complete 30-day result. Activity metrics (event_count, position_count) cover the last 30 days. Optionally for one asset. Each trader has a confidence (high, medium, low, or null for too few positions): the chance their record is skill rather than luck, allowing for how many traders they were picked from.",
+			"Best or most active public traders (KOLs). Performance metrics (win_rate, avg_return, median_return, sharpe_ratio) rank positions opened 30 to 75 days ago, the most recent ones with a complete 30-day result. Activity metrics (event_count, position_count) cover the last 30 days. Optionally for one asset. Set includePositions=true whenever the user asks what top traders/KOLs are currently holding or positioned in — it batches their open positions in one call instead of calling trader_profile one by one. Each trader has a confidence (high, medium, low, or null for too few positions): the chance their record is skill rather than luck, allowing for how many traders they were picked from.",
 		name: "top_traders",
 		parameters: object({
 			asset: str("Asset symbol or name"),
+			includePositions: bool(
+				"Also fetch current open positions for the top 5 traders in one batched lookup",
+			),
 			limit: int("How many, at most 10"),
 			metric: {
 				enum: [
@@ -967,6 +1656,7 @@ export const TOOLS: Tool[] = [
 				] as const,
 				"win_rate",
 			);
+			const includePositions = args.includePositions === true;
 			const performance = !metric.endsWith("_count");
 			const query = new URLSearchParams({
 				endTime: days(performance ? 30 : 0),
@@ -982,18 +1672,57 @@ export const TOOLS: Tool[] = [
 				`/traders/rankings?${query}`,
 				600,
 			);
-			const names = await traderNames(
-				context,
-				data.results.map((row) => row.traderId),
-			);
+			const topIds = data.results
+				.slice(0, 5)
+				.map((row) => row.traderId)
+				.filter((id): id is number => typeof id === "number");
+			const [names, openRaw] = await Promise.all([
+				traderNames(
+					context,
+					data.results.map((row) => row.traderId),
+				),
+				includePositions && topIds.length
+					? centaur<{ results: Attrs[] }>(
+							context,
+							`/positions/open?traderIds=${topIds.join(",")}&limit=25`,
+							120,
+						).catch(() => ({ results: [] }))
+					: Promise.resolve({ results: [] as Attrs[] }),
+			]);
+			const openAssets = openRaw.results.length
+				? await assetNames(
+						context,
+						openRaw.results.map((p) => p.assetId).filter(Boolean),
+					)
+				: new Map<number, string>();
+			const positionsByTrader = new Map<
+				number,
+				{ asset: string; direction?: string; entry?: number | null; openReturnPct?: number | null }[]
+			>();
+			for (const position of openRaw.results) {
+				const tid = Number(position.traderId ?? position.trader?.id ?? 0);
+				if (!tid) continue;
+				const bucket = positionsByTrader.get(tid) ?? [];
+				if (bucket.length < 4) {
+					bucket.push({
+						asset: openAssets.get(position.assetId) ?? String(position.assetId ?? ""),
+						direction: position.direction ? String(position.direction) : undefined,
+						entry: round(position.openPrice),
+						openReturnPct: round(position.currentReturnPercentage),
+					});
+					positionsByTrader.set(tid, bucket);
+				}
+			}
 			// Ranking on performance picks the luckiest of every candidate; ranking on activity does not.
 			const candidates = performance ? (data.meta?.totalCandidates ?? data.results.length) : 1;
-			return data.results.map((row) => {
+			const list = data.results.map((row) => {
 				const p = row.timeBasedPerformance;
+				const openPositions = positionsByTrader.get(row.traderId);
 				return {
 					avgReturn30dPct: round(p?.averageReturnPercentage),
 					bias: row.directionBias?.label,
 					confidence: trackRecordConfidence(p?.sharpeRatio, p?.positionsCount, candidates),
+					...(openPositions?.length ? { openPositions } : {}),
 					positions: row.positionCount,
 					rank: row.rank,
 					sharpe: round(p?.sharpeRatio),
@@ -1002,6 +1731,39 @@ export const TOOLS: Tool[] = [
 					winRatePct: round(p?.winRatePercentage),
 				};
 			});
+			if (list.length) {
+				pushCard(context, {
+					items: list.slice(0, 5).map((item) => ({
+						...(item.avgReturn30dPct !== null ? { avgReturnPct: item.avgReturn30dPct } : {}),
+						...(item.bias ? { bias: String(item.bias).slice(0, 16) } : {}),
+						confidence: item.confidence?.level ?? null,
+						name: String(item.trader ?? `Trader ${item.traderId}`).slice(0, 32),
+						...(item.openPositions?.length
+							? {
+									openPositions: item.openPositions.slice(0, 3).map((pos) => ({
+										asset: pos.asset.replace(/^.*\(([^)]+)\)$/, "$1").slice(0, 16),
+										...(pos.direction ? { direction: pos.direction.slice(0, 10) } : {}),
+										...(pos.openReturnPct !== null && pos.openReturnPct !== undefined
+											? { returnPct: pos.openReturnPct }
+											: {}),
+									})),
+								}
+							: {}),
+						...(typeof item.positions === "number" ? { positions: item.positions } : {}),
+						...(item.sharpe !== null ? { sharpe: item.sharpe } : {}),
+						...(item.winRatePct !== null ? { winRatePct: item.winRatePct } : {}),
+					})),
+					title: includePositions
+						? asset
+							? `Top ${asset.toUpperCase()} KOL Positions`
+							: "Top KOL Positions"
+						: asset
+							? `Top ${asset.toUpperCase()} Traders`
+							: "Top Public Traders",
+					type: "traders",
+				});
+			}
+			return list;
 		},
 		source: "Centaur",
 	},
@@ -1040,7 +1802,7 @@ export const TOOLS: Tool[] = [
 						}
 					: null;
 			};
-			return {
+			const profileResult = {
 				audience: row.source?.audienceCount ?? null,
 				bias: row.summary?.directionBias?.label ?? null,
 				name: row.source?.displayName ?? row.source?.handle,
@@ -1059,6 +1821,39 @@ export const TOOLS: Tool[] = [
 				},
 				profile: row.source?.profileUrl ?? null,
 			};
+			const windows = (["1D", "7D", "30D"] as const)
+				.map((win) => {
+					const perf = profileResult.performance[win];
+					if (!perf) return null;
+					return {
+						...(perf.avgReturnPct !== null ? { avgReturnPct: perf.avgReturnPct } : {}),
+						confidence: perf.confidence?.level ?? null,
+						...(typeof perf.positions === "number" ? { positions: perf.positions } : {}),
+						...(perf.sharpe !== null ? { sharpe: perf.sharpe } : {}),
+						window: win,
+						...(perf.winRatePct !== null ? { winRatePct: perf.winRatePct } : {}),
+					};
+				})
+				.filter((w): w is NonNullable<typeof w> => Boolean(w));
+			pushCard(context, {
+				...(typeof profileResult.audience === "number" ? { audience: profileResult.audience } : {}),
+				...(profileResult.bias ? { bias: String(profileResult.bias).slice(0, 24) } : {}),
+				name: String(profileResult.name ?? `Trader ${trader}`).slice(0, 36),
+				openPositions: profileResult.openPositions.slice(0, 6).map((pos) => ({
+					asset: String(pos.asset).replace(/^.*\(([^)]+)\)$/, "$1").slice(0, 16),
+					...(pos.currentPrice !== null ? { currentPrice: pos.currentPrice } : {}),
+					...(pos.direction ? { direction: String(pos.direction).slice(0, 10) } : {}),
+					...(pos.entry !== null ? { entry: pos.entry } : {}),
+					...(pos.openReturnPct !== null ? { returnPct: pos.openReturnPct } : {}),
+					...(pos.since ? { since: String(pos.since).slice(0, 32) } : {}),
+				})),
+				...(typeof profileResult.profile === "string" && profileResult.profile.startsWith("https://")
+					? { profileUrl: profileResult.profile.slice(0, 200) }
+					: {}),
+				type: "trader_profile",
+				windows,
+			});
+			return profileResult;
 		},
 		source: "Centaur",
 	},
@@ -1092,7 +1887,7 @@ export const TOOLS: Tool[] = [
 			const rows = data.results ?? [];
 			const assets = await assetNames(context, rows.map((row) => row.assetId).filter(Boolean));
 			// Each view has its own columns; keep the numeric ones and name the asset.
-			return rows.map((row) =>
+			const list = rows.map((row) =>
 				Object.fromEntries(
 					Object.entries({ ...row, asset: assets.get(row.assetId) ?? row.assetId })
 						.filter(
@@ -1101,6 +1896,61 @@ export const TOOLS: Tool[] = [
 						.map(([key, value]) => [key, typeof value === "number" ? round(value) : value]),
 				),
 			);
+			if (list.length) {
+				const titles: Record<typeof view, string> = {
+					crowd_fade: "Crowded Trades & Contrarian Signals",
+					early_opportunities: "Early Momentum Signals",
+					smart_money: "Smart Money vs Crowd",
+					trending: "Trending Trader Positioning",
+				};
+				const formatMetricLabel = (key: string) =>
+					key
+						.replace(/([a-z])([A-Z])/g, "$1 $2")
+						.replace(/_/g, " ")
+						.replace(/\bpct\b|\bpercentage\b/gi, "%")
+						.trim()
+						.slice(0, 20);
+				pushCard(context, {
+					items: list.slice(0, 6).map((item) => {
+						const assetStr = String(item.asset ?? "Unknown");
+						const sym = /\(([^)]+)\)/.exec(assetStr)?.[1] ?? assetStr.split(/\s+/)[0];
+						const dir = [item.direction, item.bias, item.signal, item.smartMoneySide, item.fadeDirection].find(
+							(v): v is string => typeof v === "string" && v.length > 0 && v.length <= 24,
+						);
+						const metrics = Object.entries(item)
+							.filter(
+								([k, v]) =>
+									k !== "asset" &&
+									k !== "rank" &&
+									k !== "id" &&
+									v !== null &&
+									v !== undefined &&
+									v !== dir &&
+									(typeof v === "number" || (typeof v === "string" && v.length <= 20)),
+							)
+							.slice(0, 3)
+							.map(([k, v]) => ({
+								label: formatMetricLabel(k),
+								value:
+									typeof v === "number"
+										? /pct|percent|rate|change|return/i.test(k)
+											? `${v >= 0 ? "+" : ""}${v}%`
+											: String(v)
+										: String(v),
+							}));
+						return {
+							asset: assetStr.slice(0, 36),
+							...(dir ? { direction: dir.slice(0, 20) } : {}),
+							metrics,
+							symbol: sym.toUpperCase().slice(0, 12),
+						};
+					}),
+					title: titles[view],
+					type: "signals",
+					view,
+				});
+			}
+			return list;
 		},
 		source: "Centaur",
 	},
@@ -1181,7 +2031,7 @@ export const TOOLS: Tool[] = [
 	},
 	{
 		description:
-			"Hand a question to another of the user's bots and get its answer, when that bot's role or skills fit the question better than yours. One handoff per answer. Use what it says in your reply and credit it by name.",
+			"Hand a question to another of the user's specialist bots and get its answer and live visual cards. You may call up to 3 distinct teammates IN PARALLEL in one step for multi-angle questions (e.g. rug audit + KOL sentiment + trade flow). Synthesize their takes in your reply and credit each bot by name.",
 		name: "ask_teammate",
 		parameters: object(
 			{
@@ -1200,9 +2050,13 @@ export const TOOLS: Tool[] = [
 					`No teammate named that. Teammates: ${(context.teammates ?? []).map((item) => item.name).join(", ") || "none"}.`,
 				);
 			}
-			if ((context.handoffs ?? []).length) throw new ToolError("One handoff per answer.");
+			const existing = context.handoffs ?? [];
+			if (existing.some((item) => item.botId === teammate.id)) {
+				throw new ToolError(`Already asked ${teammate.name} in this turn.`);
+			}
+			if (existing.length >= 3) throw new ToolError("At most 3 teammate handoffs per answer.");
 			const question = text(args, "question", 400);
-			// Recorded before it runs, so two calls in one step cannot both get through.
+			// Recorded before it runs, so two concurrent calls to the same teammate cannot both get through.
 			const handoff: Handoff = { answer: "", botId: teammate.id, name: teammate.name, question };
 			context.handoffs?.push(handoff);
 			try {
@@ -1210,7 +2064,8 @@ export const TOOLS: Tool[] = [
 				handoff.answer = answer;
 				return { answer, from: teammate.name, sources };
 			} catch (error) {
-				context.handoffs?.splice(context.handoffs.indexOf(handoff), 1);
+				const idx = context.handoffs?.indexOf(handoff) ?? -1;
+				if (idx >= 0) context.handoffs?.splice(idx, 1);
 				throw error;
 			}
 		},
@@ -1567,8 +2422,22 @@ export const TOOLS: Tool[] = [
 			["mint", "symbol", "direction", "price"],
 		),
 		async run(args, context) {
-			if (!context.seenMints.has(String(args.mint))) {
+			const mint = String(args.mint);
+			if (!context.seenMints.has(mint)) {
 				throw new ToolError("Look the token up first, so the alert watches the right mint.");
+			}
+			const live = context.seenPrices?.get(mint);
+			const target = Number(String(args.price ?? "").replace(/[$,\s_]/g, ""));
+			if (live && Number.isFinite(target) && target > 0) {
+				const crossed =
+					(args.direction === "below" && live <= target) ||
+					(args.direction === "above" && live >= target);
+				if (crossed) {
+					const symbol = optionalText(args, "symbol", 16) ?? "This token";
+					throw new ToolError(
+						`${symbol} is already at $${round(live, 8)}, so an alert ${args.direction} $${round(target, 8)} would fire right away. Show the current price and use ask_user to offer sensible levels ${args.direction} it.`,
+					);
+				}
 			}
 			return addRoutine({ ...args, type: "price" }, context);
 		},

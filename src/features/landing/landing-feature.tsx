@@ -1,4 +1,5 @@
 import { useStore } from '@nanostores/react'
+import { usePathname } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import Animated, {
@@ -17,6 +18,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { $landingDismissed } from '@/features/landing/data-access/landing-store'
 import { LandingUiOwl } from '@/features/landing/ui/landing-ui-owl'
+import { FirstAgent } from '@/features/landing/ui/first-agent'
+import { $firstAgentSeen } from '@/features/swarm/data-access/swarm-store'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiPress } from '@/features/shell/ui/shell-ui-press'
 import { useHootWallet } from '@/features/wallet/util/use-hoot-wallet'
@@ -29,8 +32,10 @@ const OPENING_MS = 2400
 export function LandingFeature() {
   const { account, connect } = useHootWallet()
   const dismissed = useStore($landingDismissed)
-  if (account || dismissed) return null
-  return <LandingScreen connect={connect} />
+  const seen = useStore($firstAgentSeen)
+  const path = usePathname()
+  if (!account && !dismissed) return <LandingScreen connect={connect} />
+  return !seen && path === '/' ? <FirstAgent /> : null
 }
 
 function LandingScreen({ connect }: { connect: () => Promise<unknown> }) {

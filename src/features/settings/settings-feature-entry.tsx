@@ -13,7 +13,6 @@ import { useTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiHeading } from '@/features/shell/ui/shell-ui-heading'
 import { ShellUiPress } from '@/features/shell/ui/shell-ui-press'
 import { ShellUiThemeSwitcher } from '@/features/shell/ui/shell-ui-theme-switcher'
-import { SwarmUiAttribution } from '@/features/swarm/ui/swarm-ui-attribution'
 import packageJson from '../../../package.json'
 
 export function SettingsFeatureEntry() {
@@ -67,7 +66,6 @@ export function SettingsFeatureEntry() {
         </View>
 
         <View className="items-center gap-2 pt-1">
-          <SwarmUiAttribution className="text-center" />
           <Text className="text-xs text-muted">{`${appName} v${packageJson.version}`}</Text>
         </View>
       </ScrollView>

@@ -162,59 +162,174 @@ struct WalletView: View {
   @State private var balance: Double?
   @State private var recent: [Ledger.Signature] = []
   @State private var error: String?
+  @State private var loading = false
+  @State private var disconnecting = false
   var body: some View {
     Group {
       if let address = wallet.address {
-        List {
-          Section {
-            Text(address).font(.footnote.monospaced()).textSelection(.enabled)
-            if let balance {
-              Text("\(balance.formatted(.number.precision(.fractionLength(0...9)))) SOL").font(
-                .largeTitle.bold())
-            } else if error == nil {
-              ProgressView()
-            }
-            ShareLink(item: address) { Label("Receive", systemImage: "arrow.down.left") }
-            Button("Refresh", systemImage: "arrow.clockwise") { Task { await load(address) } }
-            NavigationLink("Activity", value: Destination.walletActivity)
-            Button("Disconnect", role: .destructive) { wallet.disconnect() }
-          } header: {
-            Text("Connected wallet")
-          }
-          if let error { Text(error).foregroundStyle(.red) }
-          if !recent.isEmpty {
-            Section("Recent transactions") {
-              ForEach(recent.prefix(3)) { SignatureRow(row: $0, cluster: wallet.cluster) }
+        ScrollView {
+          VStack(alignment: .leading, spacing: 24) {
+            hero(address)
+            HStack(spacing: 32) {
+              action(loading ? "arrow.triangle.2.circlepath" : "arrow.clockwise", "Refresh") {
+                Task { await load(address) }
+              }
+              NavigationLink(value: Destination.walletActivity) { actionLabel("clock", "Activity") }
+                .buttonStyle(PressStyle())
+              action("power", "Disconnect") { disconnecting = true }
+            }.frame(maxWidth: .infinity)
+            if !recent.isEmpty {
+              VStack(alignment: .leading, spacing: 12) {
+                Heading("Recent").padding(.horizontal, 4)
+                VStack(spacing: 0) {
+                  ForEach(recent.prefix(5)) { row in TransactionRow(row: row, cluster: wallet.cluster) }
+                }.padding(.horizontal, 8).padding(.vertical, 6).card(30)
+              }
             }
           }
-        }.refreshable { await load(address) }.task(
-          id: address + wallet.cluster.endpoint.absoluteString
-        ) { await load(address) }
+          .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 64)
+        }
+        .scrollIndicators(.hidden)
+        .refreshable { await load(address) }
+        .task(id: address + wallet.cluster.endpoint.absoluteString) { await load(address) }
       } else {
-        VStack(spacing: 20) {
-          OwlAvatar(avatar: Avatar(color: "#8B5CF6", shape: "diamond"), size: 140)
-          Text("Connect your wallet").font(.title.bold())
-          Button("Connect wallet") { Task { await wallet.connect() } }.buttonStyle(.glassProminent)
-            .controlSize(.large)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        VStack(spacing: 28) {
+          LiveOwl(avatar: Avatar(color: "#8B5CF6", shape: "diamond"), size: 132, float: true)
+          Heading("Connect Your Wallet").multilineTextAlignment(.center)
+          Button("Connect Wallet") { Task { await wallet.connect() } }
+            .buttonStyle(PrimaryButton(compact: true))
+        }
+        .padding(.horizontal, 32).padding(.bottom, 112)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
-    }.navigationTitle("Wallet").toolbar {
-      NavigationLink(value: Destination.network) { Text(wallet.cluster.label) }
+    }
+    .safeAreaInset(edge: .top, spacing: 0) {
+      HStack {
+        Heading("Wallet", page: true)
+        Spacer()
+        Menu {
+          Picker("Cluster", selection: Binding(get: { wallet.cluster }, set: { wallet.switchNetwork($0) })) {
+            ForEach(Cluster.allCases, id: \.self) { Text($0.label).tag($0) }
+          }
+          NavigationLink("RPC settings", value: Destination.network)
+        } label: {
+          HStack(spacing: 6) {
+            Text(wallet.cluster.label).font(.ui(size: 15, weight: .medium, relativeTo: .subheadline))
+            Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
+          }
+          .foregroundStyle(Theme.accent)
+          .frame(minWidth: 128).padding(.horizontal, 16).padding(.vertical, 10).card(999)
+        }
+      }
+      .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 12).background(Theme.background)
+    }
+    .screen()
+    .toolbar(.hidden, for: .navigationBar)
+    .alert("Disconnect wallet?", isPresented: $disconnecting) {
+      Button("Disconnect", role: .destructive) { wallet.disconnect() }
+      Button("Cancel", role: .cancel) {}
     }
   }
+
+  private func hero(_ address: String) -> some View {
+    VStack(spacing: 16) {
+      LiveOwl(avatar: Avatar(color: "#8B5CF6", shape: "diamond"), size: 76, float: true)
+      VStack(spacing: 8) {
+        Text("Phantom wallet").font(.ui(size: 16, weight: .semibold)).foregroundStyle(Theme.accent)
+        ShareLink(item: address) {
+          HStack(spacing: 6) {
+            Text(address.shortened).font(.caption.monospaced())
+            Image(systemName: "square.and.arrow.up").font(.system(size: 11))
+          }
+          .foregroundStyle(Theme.muted).padding(.horizontal, 12).padding(.vertical, 6)
+          .background(Theme.fill, in: Capsule())
+        }.accessibilityHint("Shares the address")
+      }
+      VStack(spacing: 2) {
+        HStack(alignment: .lastTextBaseline, spacing: 8) {
+          Text(balance.map { $0.formatted(.number.precision(.fractionLength(0...4))) } ?? (error == nil ? "···" : "—"))
+            .font(.ui(size: 44, weight: .bold, relativeTo: .largeTitle)).tracking(-0.6).monospacedDigit()
+            .foregroundStyle(Theme.accent).lineLimit(1).minimumScaleFactor(0.5)
+          Text("SOL").font(.ui(size: 18, weight: .semibold, relativeTo: .title3)).foregroundStyle(Theme.muted)
+        }
+        if let error {
+          Text(balance == nil ? error : "Last known value · refresh failed")
+            .font(.ui(.caption)).foregroundStyle(balance == nil ? Theme.danger : Theme.muted)
+            .multilineTextAlignment(.center)
+        }
+      }
+    }
+    .frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 28).card(32)
+  }
+
+  private func action(_ icon: String, _ label: String, perform: @escaping () -> Void) -> some View {
+    Button(action: perform) { actionLabel(icon, label) }.buttonStyle(PressStyle())
+  }
+
+  private func actionLabel(_ icon: String, _ label: String) -> some View {
+    VStack(spacing: 8) {
+      Image(systemName: icon).font(.system(size: 19)).foregroundStyle(Theme.accent)
+        .frame(width: 56, height: 56).card(28)
+      Text(label).font(.ui(size: 12, weight: .medium, relativeTo: .caption)).foregroundStyle(Theme.muted)
+    }.accessibilityElement(children: .combine).accessibilityLabel(label)
+  }
+
   private func load(_ address: String) async {
     let url = wallet.cluster.endpoint
-    error = nil
+    loading = true
+    defer { loading = false }
     do {
       let value = try await Ledger.balance(address, url)
       guard !Task.isCancelled, wallet.address == address, url == wallet.cluster.endpoint else {
         return
       }
       balance = value
+      error = nil
       recent = try await Ledger.history(address, url)
     } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
   }
 }
+
+/** A transaction in the wallet's recent list: status badge, signature and age; opens the explorer. */
+struct TransactionRow: View {
+  let row: Ledger.Signature
+  let cluster: Cluster
+  var body: some View {
+    let url =
+      cluster == .localnet
+      ? nil
+      : URL(string: "https://explorer.solana.com/tx/" + row.signature + "?cluster=" + cluster.rawValue)
+    Button {
+      if let url { UIApplication.shared.open(url) }
+    } label: {
+      HStack(spacing: 12) {
+        Image(systemName: row.failed ? "xmark" : "checkmark").font(.system(size: 15, weight: .semibold))
+          .foregroundStyle(row.failed ? Color(red: 0.86, green: 0.15, blue: 0.15) : Color(red: 0.09, green: 0.64, blue: 0.29))
+          .frame(width: 40, height: 40)
+          .background((row.failed ? Color.red : Color.green).opacity(0.15), in: Circle())
+        VStack(alignment: .leading, spacing: 2) {
+          Text(row.signature.shortened).font(.subheadline.monospaced().weight(.semibold))
+            .foregroundStyle(Theme.accent)
+          Group {
+            if let time = row.blockTime {
+              Text(Date(timeIntervalSince1970: time), style: .relative) + Text(" ago")
+            } else {
+              Text("Time unavailable")
+            }
+          }.font(.ui(.caption)).foregroundStyle(Theme.muted)
+        }
+        Spacer(minLength: 0)
+        if url != nil {
+          Image(systemName: "arrow.up.right.square").font(.system(size: 15)).foregroundStyle(Theme.muted)
+        }
+      }
+      .padding(.horizontal, 8).padding(.vertical, 12).contentShape(Rectangle())
+    }
+    .buttonStyle(PressStyle()).disabled(url == nil)
+    .accessibilityHint(url == nil ? "" : "Opens this transaction in the explorer")
+  }
+}
+
 struct SignatureRow: View {
   let row: Ledger.Signature
   let cluster: Cluster
@@ -224,13 +339,13 @@ struct SignatureRow: View {
       HStack {
         Text(row.failed ? "Failed" : (row.confirmationStatus ?? "Submitted").capitalized)
         if let t = row.blockTime { Text(Date(timeIntervalSince1970: t), style: .relative) }
-      }.font(.caption).foregroundStyle(.secondary)
+      }.font(.ui(.caption)).foregroundStyle(.secondary)
       if cluster != .localnet,
         let url = URL(
           string: "https://explorer.solana.com/tx/" + row.signature + "?cluster=" + cluster.rawValue
         )
       {
-        Link("View transaction", destination: url).font(.caption)
+        Link("View transaction", destination: url).font(.ui(.caption))
       }
     }
   }
@@ -257,6 +372,33 @@ struct WalletHistory: View {
       rows = try await Ledger.history(address, wallet.cluster.endpoint)
       error = nil
     } catch { self.error = error.localizedDescription }
+  }
+}
+
+/** Jupiter swaps go through the Hoot backend, which holds the API key; an older backend without the route falls back. */
+enum SwapRoute {
+  static let fallback = URL(string: "https://lite-api.jup.ag/swap/v1")!
+  static func fetch(_ path: String, query: [URLQueryItem] = [], body: Any? = nil) async throws -> Data {
+    func attempt(_ base: URL) async throws -> (Data, Int) {
+      var url = URLComponents(url: base.appending(path: path), resolvingAgainstBaseURL: false)!
+      if !query.isEmpty { url.queryItems = query }
+      var req = URLRequest(url: url.url!, timeoutInterval: 30)
+      req.setValue("application/json", forHTTPHeaderField: "Accept")
+      if let body {
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+      }
+      let (data, response) = try await URLSession.shared.data(for: req)
+      return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+    var (data, status) = try await attempt(API.base.appending(path: "jup/swap/v1"))
+    if status == 404 || status == 501 { (data, status) = try await attempt(fallback) }
+    guard status == 200 else {
+      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+      throw HootError((json?["error"] as? String) ?? "Jupiter could not quote this swap. Try another amount.")
+    }
+    return data
   }
 }
 
@@ -309,7 +451,7 @@ struct TransactionReview: View {
   var body: some View {
     Form {
       Section(swap ? "Token" : "Recipient") {
-        if swap { Text(symbol).font(.headline) }
+        if swap { Text(symbol).font(.ui(.headline)) }
         Text((swap ? action.mint : action.to) ?? "Missing address").font(.footnote.monospaced())
           .textSelection(.enabled)
       }
@@ -406,16 +548,13 @@ struct TransactionReview: View {
       guard let units, units > 0 else { return }
       let input = sell ? mint : Ledger.sol
       let output = sell ? Ledger.sol : mint
-      var url = URLComponents(string: "https://api.jup.ag/swap/v1/quote")!
-      url.queryItems = [
-        "inputMint": input, "outputMint": output, "amount": String(units),
-        "slippageBps": String(slippage), "restrictIntermediateTokens": "true",
-      ].map { URLQueryItem(name: $0, value: $1) }
-      let (data, response) = try await URLSession.shared.data(from: url.url!)
+      let data = try await SwapRoute.fetch(
+        "quote",
+        query: [
+          "inputMint": input, "outputMint": output, "amount": String(units),
+          "slippageBps": String(slippage), "restrictIntermediateTokens": "true",
+        ].map { URLQueryItem(name: $0, value: $1) })
       try Task.checkCancellation()
-      guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-        throw HootError("Jupiter could not quote this swap. Try another amount.")
-      }
       let result = try JSONDecoder().decode(SwapQuote.self, from: data)
       guard result.inputMint == input, result.outputMint == output, result.inAmount == String(units)
       else { throw HootError("The quote does not match this swap.") }
@@ -439,12 +578,17 @@ struct TransactionReview: View {
         }
         struct Prepared: Decodable { let swapTransaction: String }
         let quoteObject = try JSONSerialization.jsonObject(with: rawQuote)
-        let result: Prepared = try await API.request(
-          URL(string: "https://api.jup.ag/swap/v1/swap")!,
-          body: [
-            "quoteResponse": quoteObject, "userPublicKey": address, "wrapAndUnwrapSol": true,
-            "dynamicComputeUnitLimit": true,
-          ])
+        let result = try JSONDecoder().decode(
+          Prepared.self,
+          from: try await SwapRoute.fetch(
+            "swap",
+            body: [
+              "quoteResponse": quoteObject, "userPublicKey": address, "wrapAndUnwrapSol": true,
+              "dynamicComputeUnitLimit": true,
+              "prioritizationFeeLamports": [
+                "priorityLevelWithMaxLamports": ["maxLamports": 1_000_000, "priorityLevel": "high"]
+              ],
+            ]))
         guard let bytes = Data(base64Encoded: result.swapTransaction), bytes.first == 1,
           bytes.count > 65
         else { throw HootError("Jupiter returned an invalid transaction.") }

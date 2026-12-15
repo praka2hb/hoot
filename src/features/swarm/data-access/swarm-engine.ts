@@ -80,65 +80,57 @@ export async function sendChatMessage(id: string, text: string, connectedWallet?
   }
   const { apiUrl, rpcUrl } = await settings()
   const ctx = { connectedWallet, rpcUrl }
+
+  const teammates = $bots.get().filter((item) => item.id !== id)
+  const started = Date.now()
+  const answer = await askAgent(apiUrl, bot, message, history, connectedWallet, teammates)
+  if (answer) {
+    if (!$bots.get().some((item) => item.id === id)) return
+    if ('error' in answer) {
+      addMessage(id, answer.error, 'bot')
+    } else {
+      const { added, removed } = applyNotes(id, answer.memory.add, answer.memory.remove)
+      const stopped = (bot.routines ?? []).filter((routine) => answer.routines.cancel.includes(routine.id))
+      applyRoutineChanges(id, answer.routines.create, answer.routines.cancel)
+      // A teammate's answer also goes into its own thread, so the user can follow up with it there.
+      for (const handoff of answer.handoffs) {
+        if ($bots.get().some((item) => item.id === handoff.botId)) {
+          addMessage(handoff.botId, handoff.answer, 'bot', {
+            facts: [
+              { label: 'Asked by', value: bot.name },
+              { label: 'Question', value: handoff.question },
+            ],
+          })
+        }
+      }
+      addMessage(id, answer.reply, 'bot', {
+        actions: [
+          ...answer.actions,
+          ...answer.routines.propose.map((routine) => ({ routine, type: 'routine' as const })),
+          ...(answer.question?.options ?? []).map((text) => ({ text, type: 'reply' as const })),
+        ],
+        ...(answer.cards.length ? { cards: answer.cards } : {}),
+        ...(answer.handoffs.length ? { handoffs: answer.handoffs } : {}),
+        ...(answer.context ? { context: answer.context } : {}),
+        thoughtMs: Date.now() - started,
+        facts: [
+          ...added.map((note) => ({ label: 'Remembered', value: note })),
+          ...removed.map((note) => ({ label: 'Forgot', value: note })),
+          ...answer.routines.create.map((routine) => ({ label: 'Routine on', value: routine.title })),
+          ...stopped.map((routine) => ({ label: 'Routine off', value: routine.title })),
+        ],
+      })
+    }
+    return
+  }
+
+  // Fallback only when the backend agent is explicitly turned off.
   let outcome = await interpretMessage(bot, message, ctx)
-  // Telling a bot to remember or forget something is for its memory, not its job, even when it holds an address.
-  let isTask =
-    /^(please )?(remember|note that|keep in mind|don't forget|forget (that|about|my|i)|you can forget)\b/.test(lower)
-  // The keyword rules come first and cost nothing. The backend's model is asked in two cases only: the rules
-  // gave up, or they are about to give a new bot its job, which happens once per bot and is worth a second read.
-  if (!isTask && (!outcome.understood || (bot.kind === 'unassigned' && outcome.patch.kind))) {
+  if (!outcome.understood || (bot.kind === 'unassigned' && outcome.patch.kind)) {
     const hint = await askChatIntent(apiUrl, message, bot.kind)
-    if (hint === 'none') {
-      // Not a setting or a job change: a question or a task. The agent answers it with live data.
-      isTask = true
-    } else if (hint) {
+    if (hint && hint !== 'none') {
       outcome = await interpretMessage(bot, message, ctx, hint)
     }
-  }
-  if (isTask) {
-    const teammates = $bots.get().filter((item) => item.id !== id)
-    const started = Date.now()
-    const answer = await askAgent(apiUrl, bot, message, history, connectedWallet, teammates)
-    if (answer) {
-      if (!$bots.get().some((item) => item.id === id)) return
-      if ('error' in answer) {
-        addMessage(id, answer.error, 'bot')
-      } else {
-        const { added, removed } = applyNotes(id, answer.memory.add, answer.memory.remove)
-        const stopped = (bot.routines ?? []).filter((routine) => answer.routines.cancel.includes(routine.id))
-        applyRoutineChanges(id, answer.routines.create, answer.routines.cancel)
-        // A teammate's answer also goes into its own thread, so the user can follow up with it there.
-        for (const handoff of answer.handoffs) {
-          if ($bots.get().some((item) => item.id === handoff.botId)) {
-            addMessage(handoff.botId, handoff.answer, 'bot', {
-              facts: [
-                { label: 'Asked by', value: bot.name },
-                { label: 'Question', value: handoff.question },
-              ],
-            })
-          }
-        }
-        addMessage(id, answer.reply, 'bot', {
-          actions: [
-            ...answer.actions,
-            ...answer.routines.propose.map((routine) => ({ routine, type: 'routine' as const })),
-            ...(answer.question?.options ?? []).map((text) => ({ text, type: 'reply' as const })),
-          ],
-          ...(answer.context ? { context: answer.context } : {}),
-          thoughtMs: Date.now() - started,
-          facts: [
-            ...(answer.sources.length ? [{ label: 'Live data', value: answer.sources.join(' · ') }] : []),
-            ...added.map((note) => ({ label: 'Remembered', value: note })),
-            ...removed.map((note) => ({ label: 'Forgot', value: note })),
-            ...answer.routines.create.map((routine) => ({ label: 'Routine on', value: routine.title })),
-            ...stopped.map((routine) => ({ label: 'Routine off', value: routine.title })),
-            ...answer.handoffs.map((handoff) => ({ label: 'Asked', value: handoff.name })),
-          ],
-        })
-      }
-      return
-    }
-    // No agent on this backend: fall through to what the rules made of it.
   }
   if (!$bots.get().some((item) => item.id === id)) {
     return
@@ -166,12 +158,22 @@ export function turnOnRoutine(botId: string, routine: BotRoutine) {
   return true
 }
 
-/** The last few turns of a bot's thread, oldest first, so a follow-up question has its context. */
+/** The last few turns of a bot's thread, oldest first, so a follow-up has its context even after alerts arrive. */
 function recentTurns(botId: string): AgentTurn[] {
-  return $reports
-    .get()
-    .filter((report) => report.botId === botId)
-    .slice(0, 6)
+  const all = $reports.get().filter((report) => report.botId === botId)
+  // Keep at most 2 alert cards so a burst of routine alerts cannot evict active chat turns and their mints.
+  const picked: typeof all = []
+  let alerts = 0
+  for (const report of all) {
+    const isAlert = report.from !== 'user' && Boolean(report.title)
+    if (isAlert) {
+      if (alerts >= 2) continue
+      alerts++
+    }
+    picked.push(report)
+    if (picked.length >= 6) break
+  }
+  return picked
     .reverse()
     .map((report) => ({
       from: report.from === 'user' ? ('user' as const) : ('bot' as const),

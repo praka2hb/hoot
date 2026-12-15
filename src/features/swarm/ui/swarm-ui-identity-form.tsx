@@ -93,7 +93,7 @@ export function SwarmUiAppearancePicker({
       </View>
       <View className="gap-1">
         <View className="flex-row items-center justify-between">
-          <Text className="text-sm font-semibold text-foreground">Owl color</Text>
+          <Text className="text-sm font-semibold text-foreground">Avatar color</Text>
           <Text className="text-sm text-muted">{AVATAR_COLOR_NAMES[selected] ?? selected}</Text>
         </View>
         <View className="flex-row flex-wrap">

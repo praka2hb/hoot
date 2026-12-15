@@ -10,7 +10,7 @@ import { secrets } from "./upstream.ts";
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash";
-const PROMPT_VERSION = "3";
+const PROMPT_VERSION = "4";
 const MAX_DESCRIPTION = 500;
 const TIMEOUT_MS = 15_000;
 const ADDRESS = /[1-9A-HJ-NP-Za-km-z]{32,44}/g;
@@ -34,13 +34,13 @@ Skills (pick only what the bot needs; fewer is better):
 ${SKILL_IDS.map((id) => `- ${id}: ${SKILLS[id].label} (${SKILLS[id].tools.join(", ")})`).join("\n")}
 Every bot also has memory.
 
-Background jobs the app can run on a timer, with alerts:
+Background monitoring the backend can run on a schedule and push while the app is closed:
 - scout new Solana pools by liquidity, 1h volume, age and name keyword
-- watch wallets for SOL moves above a size
-- guard a wallet's holdings for % moves
-- roast tokens (holders, authorities, liquidity)
-- tokenized stock wrappers trading away from their price
-Only these five can run in the background. If the description needs ongoing watching that one of them covers, set watch_kind to it and watch to one plain instruction, e.g. "Watch wallet <address1> and alert at 5 SOL moves" or "Scout new pools with a cat keyword and $50k 1h volume". For anything else (trader calls, sentiment, news) or when nothing needs watching, watch_kind is "none" and watch is null; the bot answers those when asked.
+- watch a token for price levels, % moves, volume spikes, liquidity drops or market cap
+- watch a wallet for token buys/sells (copy/follow) or SOL moves above a size
+- watch a wallet's target portfolio mix for drift
+- scheduled briefings (daily at a time or every N hours) on traders, tokens, wallets or stocks
+If the description asks for ongoing monitoring or a recurring schedule, set watch_kind to the closest category (scout, stalker, guardian, roaster, basis) and watch to one plain instruction the user can send as its first message, e.g. "Follow <address1> and tell me when it buys something over 1 SOL", "Ping me when a new cat coin under 30 minutes old has $50k volume", or "Every morning at 9 tell me what top traders are doing on SOL". If nothing needs ongoing monitoring, set watch_kind to "none" and watch to null; the bot answers when asked.
 
 name: 1 to 3 words, catchy, not generic. label: what it does, at most 6 words.
 role: standing instructions in the second person, 2 to 5 sentences: what to focus on, what to check first, how to report, what to avoid. Concrete and specific to the description. Describe checks in plain words; never write tool names. Keep any address the user gave in the role, written as its <addressN> token, so the bot knows exactly what to look at.

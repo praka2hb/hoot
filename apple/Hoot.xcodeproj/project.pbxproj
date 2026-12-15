@@ -7,8 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C54E30324F27778490E6C87A /* Orders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6471CBEBAB84A023CC188B51 /* Orders.swift */; };
+		A2AFA5777E6D79153B67DAEB /* Token.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5B71F839DC51520C441A5EE /* Token.swift */; };
+		0DEC3F9D50D3EE0CA2C1A787 /* Cards.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0453C2EBF4578F2510AC170 /* Cards.swift */; };
 		13B1209414BC971DA85B34D3 /* Sodium in Frameworks */ = {isa = PBXBuildFile; productRef = 3AFE45F3872F808FA4C43620 /* Sodium */; };
 		193C8218E500B5DE6CE9AC6E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 77044BE65A589D950C474D75 /* Assets.xcassets */; };
+		97FF846F4D374E1EA01DC94B /* agents in Resources */ = {isa = PBXBuildFile; fileRef = 6A3E93FF01684A278415E30E /* agents */; };
 		1AFFE4A27D37CED31197639E /* Chat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B3D3B55005C9923ABDA8E2C /* Chat.swift */; };
 		3E7DFB58E58CCFB04098887E /* Wallet.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB7E2CAB42E1BAA214B6880F /* Wallet.swift */; };
 		415D6DD4A326C60BBF2779F7 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CB637A7FF10A4A5644B8D913 /* Foundation.framework */; };
@@ -21,6 +25,13 @@
 		C9FF47646CCB08285824BCFD /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = C54E94954F3D2AAB580D08C2 /* Models.swift */; };
 		D5AC0311776C6BE1582B1A5B /* Bots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A22505D171DDABF501F8850 /* Bots.swift */; };
 		DA0847985E417D546D0543F3 /* Services.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AED37A95DB97B5EB2F88B6B /* Services.swift */; };
+		40D1E57A69A4CBEA781E5A15 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7722CD80782EC6B387CD2D9B /* Theme.swift */; };
+		DCB4113F547D4F8B8FC1C6DA /* FirstAgent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D73DD75911E428E91EE3931 /* FirstAgent.swift */; };
+		1E01109CEA6B630BF9AC6504 /* Urbanist-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = CF05BAFB665779F27EDA5A11 /* Urbanist-Regular.ttf */; };
+		ACAE9A9DE41FCA9C6875D436 /* Urbanist-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = ADEADE60BE40368974DD1896 /* Urbanist-Medium.ttf */; };
+		A9B2C8A76C86034FE3D66170 /* Urbanist-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 9C5F4BBF00FBB7CB23BD906E /* Urbanist-SemiBold.ttf */; };
+		6FA4C6FE1AE7D86EF81433D5 /* Urbanist-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F9FB54364D34DA72A4813F36 /* Urbanist-Bold.ttf */; };
+		5AA458841078DAC019641570 /* Urbanist-ExtraBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 15D46FB2BD3727CEB6BC0B62 /* Urbanist-ExtraBold.ttf */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -34,6 +45,9 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		6471CBEBAB84A023CC188B51 /* Orders.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Orders.swift; sourceTree = "<group>"; };
+		F5B71F839DC51520C441A5EE /* Token.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Token.swift; sourceTree = "<group>"; };
+		F0453C2EBF4578F2510AC170 /* Cards.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Cards.swift; sourceTree = "<group>"; };
 		016E8FFED98CD7E8CFC8B039 /* Routines.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Routines.swift; sourceTree = "<group>"; };
 		0AED37A95DB97B5EB2F88B6B /* Services.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services.swift; sourceTree = "<group>"; };
 		2EADDAB7351431C2AE475BF5 /* HootApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HootApp.swift; sourceTree = "<group>"; };
@@ -41,6 +55,7 @@
 		3A22505D171DDABF501F8850 /* Bots.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Bots.swift; sourceTree = "<group>"; };
 		3DDC9045353509C10D587147 /* Hoot.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Hoot.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		77044BE65A589D950C474D75 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		6A3E93FF01684A278415E30E /* agents */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; name = agents; path = ../../assets/agents; sourceTree = "<group>"; };
 		9432A04D3DBF63C8C6383529 /* HootUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HootUITests.swift; sourceTree = "<group>"; };
 		9B3D3B55005C9923ABDA8E2C /* Chat.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Chat.swift; sourceTree = "<group>"; };
 		C30496B7B7FC6A5AA3809D55 /* HootUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HootUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -49,6 +64,13 @@
 		CB637A7FF10A4A5644B8D913 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		E7D711A5BBADC0987F2BF8F1 /* Settings.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
 		EB7E2CAB42E1BAA214B6880F /* Wallet.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Wallet.swift; sourceTree = "<group>"; };
+		7722CD80782EC6B387CD2D9B /* Theme.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		4D73DD75911E428E91EE3931 /* FirstAgent.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FirstAgent.swift; sourceTree = "<group>"; };
+		CF05BAFB665779F27EDA5A11 /* Urbanist-Regular.ttf */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; path = Urbanist-Regular.ttf; sourceTree = "<group>"; };
+		ADEADE60BE40368974DD1896 /* Urbanist-Medium.ttf */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; path = Urbanist-Medium.ttf; sourceTree = "<group>"; };
+		9C5F4BBF00FBB7CB23BD906E /* Urbanist-SemiBold.ttf */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; path = Urbanist-SemiBold.ttf; sourceTree = "<group>"; };
+		F9FB54364D34DA72A4813F36 /* Urbanist-Bold.ttf */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; path = Urbanist-Bold.ttf; sourceTree = "<group>"; };
+		15D46FB2BD3727CEB6BC0B62 /* Urbanist-ExtraBold.ttf */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; path = Urbanist-ExtraBold.ttf; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -87,6 +109,16 @@
 			children = (
 				3A22505D171DDABF501F8850 /* Bots.swift */,
 				9B3D3B55005C9923ABDA8E2C /* Chat.swift */,
+				6471CBEBAB84A023CC188B51 /* Orders.swift */,
+				F5B71F839DC51520C441A5EE /* Token.swift */,
+				F0453C2EBF4578F2510AC170 /* Cards.swift */,
+				15D46FB2BD3727CEB6BC0B62 /* Urbanist-ExtraBold.ttf */,
+				F9FB54364D34DA72A4813F36 /* Urbanist-Bold.ttf */,
+				9C5F4BBF00FBB7CB23BD906E /* Urbanist-SemiBold.ttf */,
+				ADEADE60BE40368974DD1896 /* Urbanist-Medium.ttf */,
+				CF05BAFB665779F27EDA5A11 /* Urbanist-Regular.ttf */,
+				7722CD80782EC6B387CD2D9B /* Theme.swift */,
+				4D73DD75911E428E91EE3931 /* FirstAgent.swift */,
 				2EADDAB7351431C2AE475BF5 /* HootApp.swift */,
 				C54E94954F3D2AAB580D08C2 /* Models.swift */,
 				CAB685EADCFD068E2730C000 /* Phantom.swift */,
@@ -96,6 +128,7 @@
 				EB7E2CAB42E1BAA214B6880F /* Wallet.swift */,
 				34A108EEA5B50610FBDCD629 /* Info.plist */,
 				77044BE65A589D950C474D75 /* Assets.xcassets */,
+				6A3E93FF01684A278415E30E /* agents */,
 			);
 			name = Hoot;
 			path = Hoot;
@@ -222,6 +255,12 @@
 			buildActionMask = 2147483647;
 			files = (
 				193C8218E500B5DE6CE9AC6E /* Assets.xcassets in Resources */,
+				97FF846F4D374E1EA01DC94B /* agents in Resources */,
+				5AA458841078DAC019641570 /* Urbanist-ExtraBold.ttf in Resources */,
+				6FA4C6FE1AE7D86EF81433D5 /* Urbanist-Bold.ttf in Resources */,
+				A9B2C8A76C86034FE3D66170 /* Urbanist-SemiBold.ttf in Resources */,
+				ACAE9A9DE41FCA9C6875D436 /* Urbanist-Medium.ttf in Resources */,
+				1E01109CEA6B630BF9AC6504 /* Urbanist-Regular.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -242,6 +281,11 @@
 			files = (
 				D5AC0311776C6BE1582B1A5B /* Bots.swift in Sources */,
 				1AFFE4A27D37CED31197639E /* Chat.swift in Sources */,
+				C54E30324F27778490E6C87A /* Orders.swift in Sources */,
+				A2AFA5777E6D79153B67DAEB /* Token.swift in Sources */,
+				0DEC3F9D50D3EE0CA2C1A787 /* Cards.swift in Sources */,
+				40D1E57A69A4CBEA781E5A15 /* Theme.swift in Sources */,
+				DCB4113F547D4F8B8FC1C6DA /* FirstAgent.swift in Sources */,
 				B0EC9C75D067BB358B6DB0E4 /* HootApp.swift in Sources */,
 				C9FF47646CCB08285824BCFD /* Models.swift in Sources */,
 				57EFDB05699032A64875EDC3 /* Phantom.swift in Sources */,

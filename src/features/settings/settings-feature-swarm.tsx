@@ -8,9 +8,9 @@ import { getBackendHealth } from '@/features/swarm/data-access/coingecko'
 import { $settings, API_URL, DEFAULT_RPC_URL, updateSettings } from '@/features/swarm/data-access/swarm-store'
 
 const MODE = {
-  demo: { dot: 'bg-green-500', label: 'CoinGecko Demo plan' },
+  demo: { dot: 'bg-green-500', label: 'Connected' },
   keyless: { dot: 'bg-amber-500', label: 'Public endpoints · rate limited' },
-  pro: { dot: 'bg-green-500', label: 'CoinGecko paid plan' },
+  pro: { dot: 'bg-green-500', label: 'Connected' },
 }
 
 /** Where the bots get their data: the backend that holds the CoinGecko key, and an optional RPC override. */

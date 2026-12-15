@@ -12,7 +12,10 @@ import UserNotifications
     let id: String
     let enabled: Bool
     let lastRunAt: Double?
+    let lastStatus: String?
   }
+  /** The backend's latest word on each routine, by routine id. */
+  var statuses: [String: Status] = [:]
   struct Listed: Decodable { let routines: [Status] }
   struct Inbox: Decodable {
     struct Fact: Decodable {
@@ -98,13 +101,11 @@ import UserNotifications
         }
         swarm.edit(item.botId) { bot in
           guard !bot.messages.contains(where: { $0.id == item.id }) else { return }
-          let facts = item.facts.map { $0.label + " · " + $0.value }
-          let text = ([item.title, item.body] + facts).filter { !$0.isEmpty }.joined(
-            separator: "\n")
           bot.messages.append(
             Message(
-              id: item.id, date: Date(timeIntervalSince1970: item.at / 1000), text: text,
-              actions: item.actions))
+              id: item.id, date: Date(timeIntervalSince1970: item.at / 1000), text: item.body,
+              actions: item.actions.compactMap(\.checked), title: item.title.isEmpty ? nil : item.title,
+              facts: item.facts.isEmpty ? nil : item.facts.map { Fact(label: $0.label, value: $0.value) }))
         }
       }
       if !inbox.items.isEmpty {
@@ -115,6 +116,7 @@ import UserNotifications
       }
       let list: Listed = try await API.request(
         API.base.appending(path: "routines"), token: device.token)
+      statuses = Dictionary(list.routines.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
       for bot in swarm.bots where bot.active {
         for routine in bot.routines where routine.enabled {
           if let status = list.routines.first(where: { $0.id == routine.id }), !status.enabled,

@@ -1,7 +1,19 @@
 // Jupiter swap client: quotes and unsigned swap transactions. No React Native imports.
 // Nothing here can move funds: it only asks Jupiter for a route and for a transaction the user's wallet must sign.
 
-const JUPITER = 'https://lite-api.jup.ag/swap/v1'
+import { API_URL } from './swarm-store'
+
+const BACKEND_JUPITER = `${API_URL}/jup/swap/v1`
+const FALLBACK_JUPITER = 'https://lite-api.jup.ag/swap/v1'
+
+async function fetchSwap(path: string, init: RequestInit) {
+  const response = await fetch(`${BACKEND_JUPITER}${path}`, init)
+  // Fall back only if an older backend deployment does not expose /jup/swap/v1 yet.
+  if (response.status === 404 || response.status === 501) {
+    return fetch(`${FALLBACK_JUPITER}${path}`, init)
+  }
+  return response
+}
 
 export const SOL_MINT = 'So11111111111111111111111111111111111111112'
 export const LAMPORTS_PER_SOL = 1_000_000_000
@@ -59,7 +71,7 @@ export async function getSwapQuote({
 }): Promise<SwapQuote> {
   const query = `inputMint=${inputMint}&outputMint=${outputMint}&amount=${amount}&slippageBps=${slippageBps}&restrictIntermediateTokens=true`
   const raw = await readJson<RawQuote>(
-    await fetch(`${JUPITER}/quote?${query}`, { headers: { accept: 'application/json' } }),
+    await fetchSwap(`/quote?${query}`, { headers: { accept: 'application/json' } }),
     'No route for this swap',
   )
   return {
@@ -77,7 +89,7 @@ export async function getSwapQuote({
 /** Unsigned, base64-encoded versioned transaction for a quote. The wallet named here is the only possible signer. */
 export async function getSwapTransaction({ quote, userPublicKey }: { quote: SwapQuote; userPublicKey: string }) {
   const body = await readJson<{ swapTransaction?: string }>(
-    await fetch(`${JUPITER}/swap`, {
+    await fetchSwap('/swap', {
       body: JSON.stringify({
         dynamicComputeUnitLimit: true,
         prioritizationFeeLamports: { priorityLevelWithMaxLamports: { maxLamports: 1_000_000, priorityLevel: 'high' } },

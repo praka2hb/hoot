@@ -659,12 +659,11 @@ async function runBriefing(
 	if (result.status !== 200)
 		throw new Error(String(result.body.error ?? `The agent returned ${result.status}`));
 	const reply = String(result.body.reply ?? "");
-	const sources = (result.body.sources as string[] | undefined) ?? [];
 	return {
 		delivery: {
 			actions: (result.body.actions as unknown[] | undefined) ?? [],
 			body: reply,
-			facts: sources.length ? [{ label: "Live data", value: sources.join(" · ") }] : [],
+			facts: [],
 			title: spec.task.length > 60 ? `${spec.task.slice(0, 57)}…` : spec.task,
 		},
 		state: {},

@@ -14,6 +14,7 @@ import { ShellUiPress } from '@/features/shell/ui/shell-ui-press'
 import { timeAgo } from '@/features/swarm/data-access/format'
 import {
   $bots,
+  $firstAgentSeen,
   $reports,
   $running,
   $unreadByBot,
@@ -202,7 +203,7 @@ export function SwarmFeatureHome() {
                 : latest
                   ? `${latest.from === 'user' ? 'You: ' : ''}${latest.title || latest.body}`
                   : bot.kind === 'unassigned'
-                    ? 'Give it a job'
+                    ? bot.label || 'Give it a job'
                     : (bot.lastNote ?? bot.label)
 
               return (
@@ -266,6 +267,9 @@ export function SwarmFeatureHome() {
               onPress={() => router.push('/new')}
             >
               <Text className="text-base font-semibold text-accent-foreground">Create a bot</Text>
+            </ShellUiPress>
+            <ShellUiPress accessibilityRole="button" onPress={() => $firstAgentSeen.set(false)} hitSlop={10}>
+              <Text className="text-base font-semibold text-muted">Browse agents</Text>
             </ShellUiPress>
           </View>
         )}

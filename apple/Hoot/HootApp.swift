@@ -29,6 +29,7 @@ struct HootApp: App {
   @UIApplicationDelegateAdaptor(NotificationDelegate.self) private var delegate
   @State private var swarm = Swarm()
   @State private var wallet = Wallet()
+  init() { Theme.apply() }
   var body: some Scene {
     WindowGroup { Root().environment(swarm).environment(wallet) }
   }
@@ -42,6 +43,9 @@ enum Destination: Hashable {
   case shared(String)
   case walletActivity, tools, actions, network
   case transaction(AgentAction)
+  case token(TokenRef)
+  case order(AgentAction, String?)
+  case orders
 }
 
 struct Root: View {
@@ -50,45 +54,89 @@ struct Root: View {
   @Environment(\.scenePhase) private var phase
   @AppStorage("notificationBot") private var notificationBot = ""
   @AppStorage("welcomeSeen") private var welcomed = false
+  @AppStorage("firstAgentSeen") private var firstAgentSeen = false
   @AppStorage("appearance") private var appearance = "System"
   @State private var selected = 0
   @State private var botsPath: [Destination] = []
   @State private var walletPath: [Destination] = []
   @State private var settingsPath: [Destination] = []
   @State private var routines = RoutineService()
+  private var barVisible: Bool { [botsPath, walletPath, settingsPath][selected].isEmpty }
+  private var choosingAgent: Bool {
+    !firstAgentSeen && selected == 0 && botsPath.isEmpty && swarm.bots.isEmpty && !StarterAgent.all.isEmpty
+  }
+  private var tabs: some View {
+    TabView(selection: $selected) {
+      Tab(value: 0) {
+        NavigationStack(path: $botsPath) {
+          BotsHome().toolbarVisibility(.hidden, for: .tabBar).navigationDestination(for: Destination.self) {
+            destination($0, path: $botsPath)
+          }
+        }
+      } label: {
+        Label { Text("Agents") } icon: { Image(uiImage: OwlGlyph.tabImage) }
+      }
+      Tab(value: 1) {
+        NavigationStack(path: $walletPath) {
+          WalletView().toolbarVisibility(.hidden, for: .tabBar).navigationDestination(for: Destination.self) {
+            destination($0, path: $walletPath)
+          }
+        }
+      } label: {
+        Label { Text("Wallet") } icon: { Image(systemName: "creditcard") }
+      }
+      Tab(value: 2) {
+        NavigationStack(path: $settingsPath) {
+          SettingsView().toolbarVisibility(.hidden, for: .tabBar).navigationDestination(for: Destination.self) {
+            destination($0, path: $settingsPath)
+          }
+        }
+      } label: {
+        Label { Text("Settings") } icon: { Image(systemName: "circle.grid.2x2") }
+      }
+    }
+    // Icons only, as in the reference; VoiceOver still reads each tab's name.
+    .labelStyle(.iconOnly)
+  }
   var body: some View {
     Group {
       if welcomed {
-        TabView(selection: $selected) {
-          Tab("Bots", systemImage: "house", value: 0) {
-            NavigationStack(path: $botsPath) {
-              BotsHome().navigationDestination(for: Destination.self) {
-                destination($0, path: $botsPath)
+        tabs
+          // One bar over all three tabs, so its lens travels between them. It shows on each tab's
+          // first screen only; a chat or any screen opened from one goes without it.
+          .safeAreaBar(edge: .bottom, spacing: 0) {
+            if barVisible { HootTabBar(selected: $selected).transition(.move(edge: .bottom).combined(with: .opacity)) }
+          }
+          .animation(.snappy(duration: 0.25), value: barVisible)
+          .accessibilityHidden(choosingAgent)
+          .allowsHitTesting(!choosingAgent)
+          .overlay {
+            if choosingAgent {
+              FirstAgent {
+                firstAgentSeen = true
+              } start: { design in
+                guard choosingAgent else { return }
+                let bot = Bot(design: design)
+                swarm.bots.append(bot)
+                firstAgentSeen = true
+                botsPath = [.chat(bot.id)]
+              } custom: {
+                firstAgentSeen = true
+                botsPath = [.create(nil)]
               }
             }
           }
-          Tab("Wallet", systemImage: "wallet.bifold", value: 1) {
-            NavigationStack(path: $walletPath) {
-              WalletView().navigationDestination(for: Destination.self) {
-                destination($0, path: $walletPath)
-              }
-            }
-          }
-          Tab("Settings", systemImage: "square.grid.2x2", value: 2) {
-            NavigationStack(path: $settingsPath) {
-              SettingsView().navigationDestination(for: Destination.self) {
-                destination($0, path: $settingsPath)
-              }
-            }
-          }
-        }
       } else {
         Welcome { welcomed = true }
       }
     }
-    .tint(.primary)
+    .tint(Theme.accent)
+    .font(.ui(.body))
     .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
     .environment(routines)
+    .onChange(of: swarm.bots.isEmpty, initial: true) {
+      if !swarm.bots.isEmpty { firstAgentSeen = true }
+    }
     .alert(
       "Wallet",
       isPresented: Binding(get: { wallet.notice != nil }, set: { if !$0 { wallet.notice = nil } })
@@ -136,7 +184,7 @@ struct Root: View {
         CreateBot(job: Job.all.first { $0.id == kind }) { id in
           path.wrappedValue = [.chat(id)]
         }
-      case .chat(let id): BotChat(id: id)
+      case .chat(let id): BotChat(id: id) { path.wrappedValue.append($0) }
       case .profile(let id): BotProfile(id: id) { path.wrappedValue = [] }
       case .activity: ActivityView()
       case .shared(let code): SharedBotView(code: code) { id in path.wrappedValue = [.chat(id)] }
@@ -145,8 +193,26 @@ struct Root: View {
       case .tools: ToolsView()
       case .actions: WalletActions()
       case .transaction(let action): TransactionReview(action: action)
+      case .token(let ref):
+        TokenView(
+          ref: ref,
+          alert: ref.botID.map { botID in
+            { text in
+              swarm.drafts[botID] = text
+              if let index = path.wrappedValue.lastIndex(of: .chat(botID)) {
+                path.wrappedValue = Array(path.wrappedValue.prefix(index + 1))
+              } else {
+                path.wrappedValue.append(.chat(botID))
+              }
+            }
+          })
+      case .order(let order, let botID):
+        OrderReview(order: order, botID: botID) {
+          path.wrappedValue = path.wrappedValue.dropLast() + [.orders]
+        }
+      case .orders: OrdersView()
       }
-    }.toolbarVisibility(.hidden, for: .tabBar)
+    }.toolbarVisibility(.hidden, for: .tabBar).screen()
   }
 }
 
@@ -200,9 +266,9 @@ struct Welcome: View {
             )
             .tracking(-3).lineSpacing(-8).accessibilityAddTraits(.isHeader)
             Text(
-              "Give your bots a job. They scout new pools, flag token risks, and follow wallets."
+              "Give your agents a job. They scout new pools, flag token risks, and follow wallets."
             )
-            .font(.title3).foregroundStyle(.secondary).padding(.top, 12)
+            .font(.ui(.title3)).foregroundStyle(.secondary).padding(.top, 12)
             Button {
               Task { await wallet.connect() }
             } label: {
@@ -210,7 +276,7 @@ struct Welcome: View {
                 .frame(maxWidth: .infinity).padding(.vertical, 9)
             }.buttonStyle(.glassProminent).tint(scheme == .dark ? .white : .black)
               .foregroundStyle(scheme == .dark ? .black : .white).padding(.top, 32)
-            Button("Look around first", action: explore).font(.subheadline.weight(.semibold))
+            Button("Look around first", action: explore).font(.ui(.subheadline).weight(.semibold))
               .frame(maxWidth: .infinity, minHeight: 50)
           }.opacity(revealed || reduced ? 1 : 0)
             .allowsHitTesting(revealed || reduced).accessibilityHidden(!revealed && !reduced)
@@ -247,6 +313,117 @@ struct Welcome: View {
       revealed = true
       eyesOpen = true
       glancing = false
+    }
+  }
+}
+
+/**
+ Hoot's bottom bar, laid out like ChatGPT's: a full-width row of icons with no capsule behind it. It
+ is attached with `safeAreaBar`, so iOS draws its own scroll-edge blur under it as content scrolls
+ past. The control is the system segmented control, so the selection pill and the Liquid Glass lens
+ you drag between tabs are iOS's own.
+ */
+struct HootTabBar: View {
+  @Binding var selected: Int
+  var body: some View {
+    SegmentedTabs(selected: $selected)
+      // Each tab is a third of the width, so this sets the pill: about 78 x 44 points.
+      .frame(width: 234, height: 44)
+      .frame(maxWidth: .infinity)
+      .padding(.top, 6)
+      // Sits low, in the home-indicator area, as ChatGPT's does.
+      .padding(.bottom, -10)
+  }
+}
+
+/**
+ The system segmented control with its grey track hidden. The track is drawn by plain image views
+ directly inside the control; the selection pill and its Liquid Glass lens live elsewhere and are
+ left alone, so pressing and dragging behave exactly as in any iOS 26 segmented control.
+ */
+final class TracklessSegmentedControl: UISegmentedControl {
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    for view in subviews where view is UIImageView { view.isHidden = true }
+  }
+}
+
+/** A UISegmentedControl of icons whose track is hidden, leaving only the system's selection pill. */
+struct SegmentedTabs: UIViewRepresentable {
+  @Binding var selected: Int
+
+  func makeUIView(context: Context) -> TracklessSegmentedControl {
+    let symbol = UIImage.SymbolConfiguration(pointSize: 19, weight: .regular)
+    let images: [(String, UIImage)] = [
+      ("Agents", OwlGlyph.tabImage),
+      ("Wallet", UIImage(systemName: "creditcard", withConfiguration: symbol)!),
+      ("Settings", UIImage(systemName: "circle.grid.2x2", withConfiguration: symbol)!),
+    ]
+    let control = TracklessSegmentedControl(items: images.map(\.1))
+    for (index, item) in images.enumerated() { item.1.accessibilityLabel = item.0; control.setImage(item.1, forSegmentAt: index) }
+    control.selectedSegmentIndex = selected
+    control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
+    // A soft grey pill, as in ChatGPT, instead of the white one meant for a grey track.
+    control.selectedSegmentTintColor = UIColor.label.withAlphaComponent(0.08)
+    control.setTitleTextAttributes([.foregroundColor: UIColor.secondaryLabel], for: .normal)
+    control.setTitleTextAttributes([.foregroundColor: UIColor.label], for: .selected)
+    // Take the bar's height rather than the control's default 32 points.
+    control.setContentHuggingPriority(.defaultLow, for: .vertical)
+    control.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+    return control
+  }
+
+  func updateUIView(_ control: TracklessSegmentedControl, context: Context) {
+    context.coordinator.parent = self
+    if control.selectedSegmentIndex != selected { control.selectedSegmentIndex = selected }
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+  final class Coordinator: NSObject {
+    var parent: SegmentedTabs
+    init(parent: SegmentedTabs) { self.parent = parent }
+    @objc func changed(_ control: UISegmentedControl) { parent.selected = control.selectedSegmentIndex }
+  }
+}
+
+/** The agents icon: a minimal owl head, outlined, or solid with cut-out eyes when its tab is open. */
+struct OwlGlyph: View {
+  var filled = false
+
+  /** The owl as a template image, so the system tab bar can tint it like any symbol. */
+  @MainActor static let tabImage = render(filled: false)
+  @MainActor private static func render(filled: Bool) -> UIImage {
+    let renderer = ImageRenderer(content: OwlGlyph(filled: filled).frame(width: 24, height: 24).foregroundStyle(.black))
+    renderer.scale = 3
+    return (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysTemplate)
+  }
+  var body: some View {
+    Canvas { context, size in
+      let s = min(size.width, size.height) / 24
+      var head = Path()
+      head.move(to: CGPoint(x: 4 * s, y: 2.5 * s))
+      head.addLine(to: CGPoint(x: 8.5 * s, y: 6.5 * s))
+      head.addQuadCurve(to: CGPoint(x: 15.5 * s, y: 6.5 * s), control: CGPoint(x: 12 * s, y: 5.4 * s))
+      head.addLine(to: CGPoint(x: 20 * s, y: 2.5 * s))
+      head.addCurve(
+        to: CGPoint(x: 12 * s, y: 21.5 * s), control1: CGPoint(x: 21.8 * s, y: 9 * s),
+        control2: CGPoint(x: 20.5 * s, y: 20 * s))
+      head.addCurve(
+        to: CGPoint(x: 4 * s, y: 2.5 * s), control1: CGPoint(x: 3.5 * s, y: 20 * s),
+        control2: CGPoint(x: 2.2 * s, y: 9 * s))
+      head.closeSubpath()
+      let eyes = [CGPoint(x: 8.8 * s, y: 12.6 * s), CGPoint(x: 15.2 * s, y: 12.6 * s)].map {
+        Path(ellipseIn: CGRect(x: $0.x - 2.3 * s, y: $0.y - 2.3 * s, width: 4.6 * s, height: 4.6 * s))
+      }
+      if filled {
+        context.fill(head, with: .foreground)
+        context.blendMode = .destinationOut
+        for eye in eyes { context.fill(eye, with: .color(.black)) }
+      } else {
+        context.stroke(head, with: .foreground, style: StrokeStyle(lineWidth: 1.7 * s, lineJoin: .round))
+        for eye in eyes { context.fill(eye, with: .foreground) }
+      }
     }
   }
 }

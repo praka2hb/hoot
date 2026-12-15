@@ -125,6 +125,8 @@ function storeStatus(list: (RoutineStatus & { id: string })[]) {
 
 let lastSent = ''
 let timer: ReturnType<typeof setTimeout> | undefined
+let retryCount = 0
+const MAX_SYNC_RETRIES = 3
 
 /** Sends every routine to the backend. Nothing is sent until this phone has had a routine. */
 export async function syncRoutines() {
@@ -143,16 +145,23 @@ export async function syncRoutines() {
       throw new Error(result?.error ?? `Could not save routines (${response?.status}).`)
     }
     lastSent = body
+    retryCount = 0
     storage.set(SYNCED_KEY, true)
     storeStatus(result.routines)
     $routineError.set('')
   } catch (error) {
     $routineError.set(error instanceof Error ? error.message : 'Could not save routines.')
+    if (retryCount < MAX_SYNC_RETRIES) {
+      const delay = 10_000 * 2 ** retryCount++
+      clearTimeout(timer)
+      timer = setTimeout(() => void syncRoutines(), delay)
+    }
   }
 }
 
 /** Debounced sync: several bot edits in a row become one request. */
 export function scheduleSync() {
+  retryCount = 0
   clearTimeout(timer)
   timer = setTimeout(() => void syncRoutines(), 1200)
 }
@@ -184,6 +193,8 @@ let pulling = false
 
 /** Collects routine results the backend is holding, adds them to each bot's thread, and refreshes status. */
 export async function pullInbox() {
+  // Retry any routine changes that failed to sync while offline.
+  void syncRoutines()
   if (pulling || !readDevice()) {
     return
   }

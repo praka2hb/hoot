@@ -494,6 +494,31 @@ describe("prepared transactions, handoffs and sharing", () => {
 		]);
 	});
 
+	it("fans out up to 3 distinct teammates in parallel and caps a 4th", async () => {
+		const base = context("full swarm verdict on BONK");
+		const withSquad = {
+			...base,
+			askTeammate: async (mate: { name: string }, question: string) => ({
+				answer: `${mate.name}: ok on ${question}`,
+				sources: ["Hoot"],
+			}),
+			teammates: [
+				{ id: "t1", name: "Rug Roaster", role: "Audits tokens", skills: ["research" as const] },
+				{ id: "t2", name: "KOL Stalker", role: "Tracks KOLs", skills: ["traders" as const] },
+				{ id: "t3", name: "Scout", role: "Scans pools", skills: ["launches" as const] },
+				{ id: "t4", name: "Guardian", role: "Guards wallet", skills: ["wallets" as const] },
+			],
+		};
+		const [r1, r2, r3, r4] = await Promise.all([
+			runTool("ask_teammate", JSON.stringify({ question: "audit BONK", teammate: "Rug Roaster" }), withSquad),
+			runTool("ask_teammate", JSON.stringify({ question: "KOL BONK", teammate: "KOL Stalker" }), withSquad),
+			runTool("ask_teammate", JSON.stringify({ question: "pools BONK", teammate: "Scout" }), withSquad),
+			runTool("ask_teammate", JSON.stringify({ question: "wallet BONK", teammate: "Guardian" }), withSquad),
+		]);
+		expect([r1.ok, r2.ok, r3.ok, r4.ok].filter(Boolean).length).toBe(3);
+		expect(withSquad.handoffs.length).toBe(3);
+	});
+
 	it("shares only a bot's setup", async () => {
 		const shared = sanitizeSharedBot({
 			avatar: { color: "red", shape: "blob" },

@@ -8,6 +8,7 @@
 import { secrets, USER_AGENT } from "./upstream.ts";
 
 const BASE = "https://api.jup.ag/trigger/v2";
+const SWAP_BASE = "https://api.jup.ag/swap/v1";
 const ID = "[A-Za-z0-9-]{8,64}";
 
 /** Method and path pattern (after /jup/trigger) the app may call. */
@@ -22,9 +23,63 @@ const ALLOWED: [string, RegExp][] = [
 
 /** Query parameters history calls may pass on. */
 const QUERY = new Set(["state", "offset", "limit", "sort", "dir", "mint"]);
+const SWAP_QUERY = new Set([
+	"inputMint",
+	"outputMint",
+	"amount",
+	"slippageBps",
+	"restrictIntermediateTokens",
+]);
 
 export function isTriggerPath(pathname: string) {
 	return pathname.startsWith("/jup/trigger/");
+}
+
+export function isSwapPath(pathname: string) {
+	return pathname.startsWith("/jup/swap/v1/");
+}
+
+/** Narrow pass-through to Jupiter Swap v1 (quote + unsigned swap tx), so the API key stays on the backend. */
+export async function proxySwap(request: Request, url: URL): Promise<Response> {
+	const path = url.pathname.slice("/jup/swap/v1".length);
+	const allowed =
+		(request.method === "GET" && path === "/quote") ||
+		(request.method === "POST" && path === "/swap");
+	if (!allowed) return Response.json({ error: "Not allowed." }, { status: 404 });
+
+	const env = secrets();
+	if (!env.JUP_API_KEY) return Response.json({ error: "Swaps are not configured." }, { status: 501 });
+	const caller = request.headers.get("cf-connecting-ip") ?? "unknown";
+	if ((await env.RPC_PER_CALLER?.limit({ key: `jupswap:${caller}` }))?.success === false) {
+		return Response.json({ error: "Too many requests. Try again shortly." }, { status: 429 });
+	}
+
+	const search = new URLSearchParams();
+	for (const [key, value] of url.searchParams) {
+		if (SWAP_QUERY.has(key)) search.set(key, value.slice(0, 80));
+	}
+	const headers: Record<string, string> = {
+		accept: "application/json",
+		"user-agent": USER_AGENT,
+		"x-api-key": env.JUP_API_KEY,
+	};
+	let body: string | undefined;
+	if (request.method === "POST") {
+		body = (await request.text()) || undefined;
+		if ((body?.length ?? 0) > 64_000) return Response.json({ error: "Too large." }, { status: 413 });
+		if (body) headers["content-type"] = "application/json";
+	}
+
+	const upstream = await fetch(`${SWAP_BASE}${path}${search.size ? `?${search}` : ""}`, {
+		body,
+		headers,
+		method: request.method,
+		signal: AbortSignal.timeout(20_000),
+	});
+	return new Response(upstream.body, {
+		headers: { "content-type": upstream.headers.get("content-type") ?? "application/json" },
+		status: upstream.status,
+	});
 }
 
 export async function proxyTrigger(request: Request, url: URL): Promise<Response> {

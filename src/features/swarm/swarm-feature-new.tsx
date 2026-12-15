@@ -18,9 +18,38 @@ import {
   SKILLS,
   type BotAvatar,
   type BotKind,
+  type SkillId,
 } from '@/features/swarm/data-access/swarm-types'
 import { SwarmUiAvatar } from '@/features/swarm/ui/swarm-ui-avatar'
 import { SwarmUiAppearancePicker, SwarmUiIdentityForm } from '@/features/swarm/ui/swarm-ui-identity-form'
+
+/** Preset role and focused skills so job shortcuts use the live AI agent cleanly across Solana. */
+const PRESET_SETUP: Record<Exclude<BotKind, 'unassigned'>, { role: string; skills: SkillId[] }> = {
+  basis: {
+    role: 'Track tokenized stocks on Solana. Compare on-chain prices, 24h moves, liquidity and volume, and flag meaningful gaps.',
+    skills: ['stocks', 'research', 'trading'],
+  },
+  custom: {
+    role: 'Answer Solana research questions with live data and propose background routines whenever the user asks for ongoing monitoring.',
+    skills: [],
+  },
+  guardian: {
+    role: 'Guard the user’s Solana holdings. Check balances, concentration, KOL positioning and recent moves, and offer drift or token watches when asked to monitor.',
+    skills: ['wallets', 'research', 'traders', 'trading'],
+  },
+  roaster: {
+    role: 'Audit and roast Solana tokens for rug risk. Always check mint authority, freeze authority, honeypot status, top-10 holder share, whale wallets, dev holding and liquidity, then give a clear risk verdict.',
+    skills: ['research', 'wallets', 'trading'],
+  },
+  scout: {
+    role: 'Scout new and trending Solana pools with real liquidity and volume. If strict filters return nothing, widen and report the best live candidates right now, noting holder/authority risks and KOL sentiment, and offer a launch-watch routine for ongoing alerts.',
+    skills: ['launches', 'research', 'traders', 'trading'],
+  },
+  stalker: {
+    role: 'Follow Solana whale wallets and top KOL traders. Inspect live swaps, transfers, holdings, top KOL open positions and X calls, and propose a wallet trade or SOL move watch when the user wants ongoing alerts.',
+    skills: ['wallets', 'traders', 'research', 'trading'],
+  },
+}
 
 /** The first message suggested for a bot created from a job shortcut. */
 export const STARTERS: Record<Exclude<BotKind, 'unassigned'>, string> = {
@@ -60,7 +89,14 @@ export function SwarmFeatureNew() {
   const [error, setError] = useState('')
 
   function createManual() {
-    const bot = createBot({ avatar, name })
+    const preset = kind ? PRESET_SETUP[kind] : undefined
+    const bot = createBot({
+      avatar,
+      label: kind ? getKindMeta(kind).label : '',
+      name,
+      role: preset?.role,
+      skills: preset?.skills,
+    })
     router.replace({ params: { draft: kind ? STARTERS[kind] : undefined, id: bot.id }, pathname: '/bot/[id]' })
   }
 

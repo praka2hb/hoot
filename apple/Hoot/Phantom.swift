@@ -102,6 +102,8 @@ enum Cluster: String, CaseIterable, Codable {
     var message: [UInt8]?
     var transaction: [UInt8]?
     var broadcast = false
+    /** Set when a caller awaits the result: the signature for a message, the signed bytes for a transaction. */
+    var reply: CheckedContinuation<[UInt8], Error>?
   }
   var session: Session? = Keychain.read("phantom")
   var cluster = Cluster(rawValue: UserDefaults.standard.string(forKey: "cluster") ?? "") ?? .mainnet
@@ -109,8 +111,13 @@ enum Cluster: String, CaseIterable, Codable {
   var notice: String?
   var busy = false
   var address: String? { session?.network == cluster ? session?.address : nil }
-  func disconnect() {
+  /** Stops waiting for Phantom, for when the user came back without answering it. */
+  func cancelPending() {
+    pending?.reply?.resume(throwing: HootError("Cancelled in Hoot."))
     pending = nil
+  }
+  func disconnect() {
+    cancelPending()
     session = nil
     Keychain.remove("phantom")
   }
@@ -144,10 +151,22 @@ enum Cluster: String, CaseIterable, Codable {
       "signTransaction", params: ["transaction": Base58.encode(transaction)], tx: transaction,
       broadcast: broadcast)
   }
-  private func encrypted(
+  /** Has Phantom sign a message and returns the 64-byte signature. */
+  func signature(for message: [UInt8]) async throws -> [UInt8] {
+    try await encrypted(
+      "signMessage", params: ["message": Base58.encode(message), "display": "utf8"], message: message,
+      awaiting: true)
+  }
+  /** Has Phantom sign a transaction without sending it, and returns the signed bytes. */
+  func signed(_ transaction: [UInt8]) async throws -> [UInt8] {
+    try await encrypted(
+      "signTransaction", params: ["transaction": Base58.encode(transaction)], tx: transaction,
+      awaiting: true)
+  }
+  @discardableResult private func encrypted(
     _ method: String, params: [String: String], message: [UInt8]? = nil, tx: [UInt8]? = nil,
-    broadcast: Bool = false
-  ) async throws {
+    broadcast: Bool = false, awaiting: Bool = false
+  ) async throws -> [UInt8] {
     guard let s = session, s.network == cluster else { throw HootError("Connect Phantom first.") }
     var fields = params
     fields["session"] = s.token
@@ -156,18 +175,28 @@ enum Cluster: String, CaseIterable, Codable {
       let sealed: (authenticatedCipherText: [UInt8], nonce: [UInt8]) = Sodium().box.seal(
         message: bytes, recipientPublicKey: s.peer, senderSecretKey: s.secret)
     else { throw HootError("Could not encrypt the wallet request.") }
-    let next = Pending(
+    var next = Pending(
       state: UUID().uuidString, method: method, pub: s.pub, secret: s.secret, message: message,
       transaction: tx, broadcast: broadcast)
-    await open(
-      next,
-      params: [
-        "payload": Base58.encode(sealed.authenticatedCipherText),
-        "nonce": Base58.encode(sealed.nonce),
-      ])
+    let params = [
+      "payload": Base58.encode(sealed.authenticatedCipherText), "nonce": Base58.encode(sealed.nonce),
+    ]
+    guard awaiting else {
+      await open(next, params: params)
+      return []
+    }
+    return try await withCheckedThrowingContinuation { reply in
+      next.reply = reply
+      Task { await open(next, params: params) }
+    }
   }
   private func open(_ next: Pending, params: [String: String]) async {
-    guard !busy else { return }
+    guard !busy else {
+      next.reply?.resume(throwing: HootError("Phantom is still answering. Try again in a moment."))
+      return
+    }
+    // A request the user never answered in Phantom gives way to this one.
+    pending?.reply?.resume(throwing: HootError("Replaced by a newer wallet request."))
     var url = URLComponents(string: "https://phantom.com/ul/v1/" + next.method)!
     var fields = params
     fields["dapp_encryption_public_key"] = Base58.encode(next.pub)
@@ -179,7 +208,8 @@ enum Cluster: String, CaseIterable, Codable {
       pending?.state == next.state
     {
       pending = nil
-      notice = "Install Phantom on this iPhone to connect a wallet."
+      let message = "Install Phantom on this iPhone to connect a wallet."
+      if let reply = next.reply { reply.resume(throwing: HootError(message)) } else { notice = message }
     }
   }
   func callback(_ url: URL) async {
@@ -224,13 +254,13 @@ enum Cluster: String, CaseIterable, Codable {
       if let message = p.message, let sig = data["signature"], let signature = Base58.decode(sig),
         key.isValidSignature(Data(signature), for: Data(message))
       {
+        if let reply = p.reply { return reply.resume(returning: signature) }
         notice = "Message signed\n\n" + sig
       } else if let tx = p.transaction, let response = data["transaction"].flatMap(Base58.decode),
-        tx.count > 65, tx[0] == 1, response.count == tx.count, response[0] == 1,
-        response.dropFirst(65).elementsEqual(tx.dropFirst(65)),
-        key.isValidSignature(Data(response[1..<65]), for: Data(tx.dropFirst(65)))
+        let slot = Self.signedSlot(tx, response, key)
       {
-        let sig = Base58.encode(Array(response[1..<65]))
+        if let reply = p.reply { return reply.resume(returning: response) }
+        let sig = Base58.encode(Array(response[(1 + slot * 64)..<(1 + slot * 64 + 64)]))
         if p.broadcast {
           let result: String = try await API.rpc(
             cluster.endpoint, "sendTransaction",
@@ -245,6 +275,26 @@ enum Cluster: String, CaseIterable, Codable {
       } else {
         throw HootError("The signature did not match the request.")
       }
-    } catch { notice = error.localizedDescription }
+    } catch {
+      if let reply = p.reply { reply.resume(throwing: error) } else { notice = error.localizedDescription }
+    }
+  }
+  /**
+   * Checks that Phantom changed nothing but a signature, and that one of the signature slots is this wallet's.
+   * Returns that slot. Transactions with several signers (a Jupiter deposit) keep the others as they were.
+   */
+  static func signedSlot(_ tx: [UInt8], _ response: [UInt8], _ key: Curve25519.Signing.PublicKey)
+    -> Int?
+  {
+    guard let count = tx.first.map(Int.init), (1...127).contains(count), tx.count > 1 + count * 64,
+      response.count == tx.count, response[0] == tx[0]
+    else { return nil }
+    let message = 1 + count * 64
+    guard response.dropFirst(message).elementsEqual(tx.dropFirst(message)) else { return nil }
+    let body = Data(tx.dropFirst(message))
+    return (0..<count).first { slot in
+      let range = (1 + slot * 64)..<(1 + slot * 64 + 64)
+      return key.isValidSignature(Data(response[range]), for: body)
+    }
   }
 }

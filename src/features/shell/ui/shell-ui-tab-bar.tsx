@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useStore } from '@nanostores/react'
 import { BlurView } from 'expo-blur'
+import { usePathname } from 'expo-router'
 import { useEffect, useId, useState } from 'react'
 import { Keyboard, Platform, Pressable, useWindowDimensions, View } from 'react-native'
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated'
@@ -76,8 +77,9 @@ export function ShellUiTabBar({ navigateToTab, state }: TabBarProps) {
   const pill = useAnimatedStyle(() => ({ transform: [{ translateX: offset.get() }] }))
 
   // Screens pushed on top of a tab (a chat, a sheet) get the whole height.
+  const inChat = usePathname().startsWith('/bot/')
   const isNested = (activeRoute?.state?.index ?? 0) > 0
-  if (keyboardOpen || isNested) {
+  if (keyboardOpen || (isNested && !inChat)) {
     return null
   }
 
@@ -97,12 +99,13 @@ export function ShellUiTabBar({ navigateToTab, state }: TabBarProps) {
         bottom: 0,
         left: 0,
         paddingBottom,
-        paddingTop: FADE,
-        position: 'absolute',
+        paddingTop: inChat ? 6 : FADE,
+        position: inChat ? 'relative' : 'absolute',
+        backgroundColor: inChat ? backgroundColor : undefined,
         right: 0,
       }}
     >
-      {blurTarget ? (
+      {!inChat && blurTarget ? (
         <BlurView
           blurMethod="dimezisBlurView"
           blurTarget={blurTarget}
@@ -112,18 +115,20 @@ export function ShellUiTabBar({ navigateToTab, state }: TabBarProps) {
           tint={isDark ? 'systemChromeMaterialDark' : 'light'}
         />
       ) : null}
-      <View pointerEvents="none" style={{ bottom: 0, left: 0, position: 'absolute' }}>
-        <Svg height={backdropHeight} width={width}>
-          <Defs>
-            {/* Ramps the page up to the blur's own tint, so the blur starts without a visible line. */}
-            <LinearGradient id={id} x1="0" x2="0" y1="0" y2="1">
-              <Stop offset="0" stopColor={backgroundColor} stopOpacity={0} />
-              <Stop offset="1" stopColor={backgroundColor} stopOpacity={tintOpacity} />
-            </LinearGradient>
-          </Defs>
-          <Rect fill={`url(#${id})`} height={backdropHeight - blurHeight} width={width} />
-        </Svg>
-      </View>
+      {!inChat && (
+        <View pointerEvents="none" style={{ bottom: 0, left: 0, position: 'absolute' }}>
+          <Svg height={backdropHeight} width={width}>
+            <Defs>
+              {/* Ramps the page up to the blur's own tint, so the blur starts without a visible line. */}
+              <LinearGradient id={id} x1="0" x2="0" y1="0" y2="1">
+                <Stop offset="0" stopColor={backgroundColor} stopOpacity={0} />
+                <Stop offset="1" stopColor={backgroundColor} stopOpacity={tintOpacity} />
+              </LinearGradient>
+            </Defs>
+            <Rect fill={`url(#${id})`} height={backdropHeight - blurHeight} width={width} />
+          </Svg>
+        </View>
+      )}
       <View style={{ flexDirection: 'row' }}>
         <Animated.View
           style={[

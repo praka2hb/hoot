@@ -11,6 +11,8 @@ const PUBLIC_CORE = 'https://api.coingecko.com/api/v3'
 const PUBLIC_ONCHAIN = 'https://api.geckoterminal.com/api/v2'
 const SOLANA = 'solana'
 const HEALTH_TTL_MS = 5 * 60 * 1000
+const HEALTH_FAILURE_TTL_MS = 10 * 1000
+const HEALTH_TIMEOUT_MS = 5_000
 
 export interface BackendHealth {
   coingecko: 'pro' | 'demo' | 'keyless'
@@ -19,34 +21,41 @@ export interface BackendHealth {
   ai: 'on' | 'off'
   /** Whether bots can take on tasks with live data tools. */
   agent: 'on' | 'off'
+  /** False when /health could not be reached; kept short-lived so transient blips do not lock bots offline. */
+  reachable: boolean
 }
 
-const OFFLINE: BackendHealth = { agent: 'off', ai: 'off', coingecko: 'keyless', rpc: 'direct' }
+const OFFLINE: BackendHealth = { agent: 'off', ai: 'off', coingecko: 'keyless', reachable: false, rpc: 'direct' }
 const healthCache = new Map<string, { at: number; value: BackendHealth }>()
 
-/** What the backend can currently do. Cached briefly; an unreachable backend counts as keyless. */
+/** What the backend can currently do. Healthy answers cache for 5m; failures retry quickly. */
 export async function getBackendHealth(apiUrl: string): Promise<BackendHealth> {
   if (!apiUrl) {
     return OFFLINE
   }
   const cached = healthCache.get(apiUrl)
-  if (cached && Date.now() - cached.at < HEALTH_TTL_MS) {
+  const ttl = cached?.value.reachable ? HEALTH_TTL_MS : HEALTH_FAILURE_TTL_MS
+  if (cached && Date.now() - cached.at < ttl) {
     return cached.value
   }
   let value = OFFLINE
   try {
-    const response = await fetch(`${apiUrl}/health`, { headers: { accept: 'application/json' } })
+    const response = await fetch(`${apiUrl}/health`, {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+    })
     if (response.ok) {
       const body = (await response.json()) as Partial<BackendHealth>
       value = {
         agent: body.agent ?? 'off',
         ai: body.ai ?? 'off',
         coingecko: body.coingecko ?? 'keyless',
+        reachable: true,
         rpc: body.rpc ?? 'direct',
       }
     }
   } catch {
-    // Offline or backend down: fall back to the public endpoints.
+    // Offline or backend down: fall back briefly and retry on next request.
   }
   healthCache.set(apiUrl, { at: Date.now(), value })
   return value
@@ -100,12 +109,12 @@ async function getJson<T>(url: string, viaBackend: boolean): Promise<T> {
     if (response.status === 429) {
       throw new Error(
         viaBackend
-          ? 'CoinGecko rate limit hit. The bot will retry on its next run.'
-          : 'CoinGecko public rate limit hit. The bot will retry on its next run.',
+          ? 'Market data rate limit hit. The bot will retry on its next run.'
+          : 'Public market data rate limit hit. The bot will retry on its next run.',
       )
     }
     if (!response.ok) {
-      throw new Error(`CoinGecko request failed (${response.status}) for ${new URL(url).pathname}`)
+      throw new Error(`Market data request failed (${response.status}) for ${new URL(url).pathname}`)
     }
     return (await response.json()) as T
   })
@@ -331,4 +340,238 @@ export async function getRwa(apiUrl: string, id: string): Promise<Rwa> {
     tokenizedPriceUsd: num(raw.tokenized_market_data?.current_price),
     wrappers,
   }
+}
+
+export interface TokenDetail {
+  mint: string
+  symbol: string
+  name: string
+  image?: string
+  priceUsd: number
+  change1hPct: number | null
+  change24hPct: number | null
+  liquidityUsd: number
+  fdvUsd: number
+  marketCapUsd: number
+  volume1hUsd: number
+  volume24hUsd: number
+  buys1h: number | null
+  sells1h: number | null
+  pool?: string
+  dex?: string
+  poolAgeMin?: number
+  holders: number | null
+  top10Pct: number | null
+  devHoldingPct: number | null
+  mintAuthority: string
+  freezeAuthority: string
+  honeypot: string
+  trustScore: number | null
+  verified: boolean
+  socials: { label: string; url: string }[]
+  riskScore: number
+  riskLevel: 'low' | 'medium' | 'high'
+}
+
+export interface TokenHolder {
+  address: string
+  label: string | null
+  percentage: number
+  valueUsd: number
+}
+
+export interface PoolTrade {
+  at: string
+  kind: 'buy' | 'sell'
+  valueUsd: number
+  wallet: string
+}
+
+/** Fetches complete token market + security details for the native Token Detail page. */
+export async function getTokenDetail(apiUrl: string, mint: string): Promise<TokenDetail> {
+  const [market, info] = await Promise.all([
+    onchain<{ data: { attributes: Record<string, any> }; included?: { attributes: Record<string, any>; relationships?: Record<string, any> }[] }>(
+      `/networks/${SOLANA}/tokens/${mint}?include=top_pools`,
+      apiUrl,
+    ),
+    onchain<{ data: { attributes: Record<string, any> } }>(`/networks/${SOLANA}/tokens/${mint}/info`, apiUrl).catch(
+      () => null,
+    ),
+  ])
+  const m = market.data.attributes ?? {}
+  const i = info?.data.attributes ?? {}
+  const topPool = market.included?.[0]
+  const p = topPool?.attributes ?? {}
+  const created = Date.parse(p.pool_created_at ?? '')
+  const mintAuthority = String(i.mint_authority ?? 'unknown')
+  const freezeAuthority = String(i.freeze_authority ?? 'unknown')
+  const honeypot = String(i.is_honeypot ?? 'unknown')
+  const top10Pct = i.holders?.distribution_percentage?.top_10 == null ? null : num(i.holders.distribution_percentage.top_10)
+  const devHoldingPct = i.developer_holding_percentage == null ? null : num(i.developer_holding_percentage)
+  const holders = i.holders?.count == null ? null : num(i.holders.count)
+  const liquidityUsd = num(m.total_reserve_in_usd)
+  const fdvUsd = num(m.fdv_usd)
+
+  let risk = 0
+  if (mintAuthority === 'yes') risk += 30
+  if (freezeAuthority === 'yes') risk += 25
+  if (mintAuthority === 'unknown' || freezeAuthority === 'unknown') risk += 10
+  if (honeypot === 'yes') risk += 40
+  if (top10Pct === null) risk += 10
+  else if (top10Pct > 60) risk += 30
+  else if (top10Pct > 35) risk += 15
+  if (devHoldingPct !== null && devHoldingPct > 10) risk += 15
+  if (liquidityUsd < 10_000) risk += 20
+  else if (fdvUsd > 0 && liquidityUsd / fdvUsd < 0.02) risk += 10
+  if (holders !== null && holders < 200) risk += 10
+  const riskScore = Math.min(100, risk)
+  const riskLevel: 'low' | 'medium' | 'high' = riskScore >= 60 ? 'high' : riskScore >= 30 ? 'medium' : 'low'
+
+  const socials: { label: string; url: string }[] = []
+  if (i.twitter_handle) socials.push({ label: 'X', url: `https://x.com/${i.twitter_handle}` })
+  if (i.telegram_handle) socials.push({ label: 'Telegram', url: `https://t.me/${i.telegram_handle}` })
+  for (const site of (i.websites ?? []).slice(0, 1)) {
+    if (typeof site === 'string' && site.startsWith('https://')) socials.push({ label: 'Website', url: site })
+  }
+
+  const rawImage = m.image_url ?? i.image_url
+  return {
+    buys1h: p.transactions?.h1?.buys == null ? null : num(p.transactions.h1.buys),
+    change1hPct: p.price_change_percentage?.h1 == null ? null : num(p.price_change_percentage.h1),
+    change24hPct: p.price_change_percentage?.h24 == null ? null : num(p.price_change_percentage.h24),
+    devHoldingPct,
+    dex: topPool?.relationships?.dex?.data?.id,
+    fdvUsd,
+    freezeAuthority,
+    holders,
+    honeypot,
+    image: typeof rawImage === 'string' && rawImage.startsWith('https://') ? rawImage : undefined,
+    liquidityUsd,
+    marketCapUsd: num(m.market_cap_usd) || fdvUsd,
+    mint,
+    mintAuthority,
+    name: String(m.name ?? m.symbol ?? 'Token'),
+    pool: typeof p.address === 'string' ? p.address : undefined,
+    poolAgeMin: Number.isFinite(created) ? Math.max(0, Math.round((Date.now() - created) / 60_000)) : undefined,
+    priceUsd: num(m.price_usd),
+    riskLevel,
+    riskScore,
+    sells1h: p.transactions?.h1?.sells == null ? null : num(p.transactions.h1.sells),
+    socials,
+    symbol: String(m.symbol ?? 'TOKEN'),
+    top10Pct,
+    trustScore: i.gt_score == null ? null : num(i.gt_score),
+    verified: Boolean(i.gt_verified),
+    volume1hUsd: num(p.volume_usd?.h1),
+    volume24hUsd: num(m.volume_usd?.h24),
+  }
+}
+
+/** Largest holders for the Token Detail page. */
+export async function getTopHolders(apiUrl: string, mint: string): Promise<TokenHolder[]> {
+  const raw = await onchain<{ data?: { attributes?: { holders?: Record<string, any>[] } } }>(
+    `/networks/${SOLANA}/tokens/${mint}/top_holders`,
+    apiUrl,
+  )
+  return (raw.data?.attributes?.holders ?? []).slice(0, 8).map((holder) => ({
+    address: String(holder.address ?? ''),
+    label: typeof holder.label === 'string' && holder.label ? holder.label : null,
+    percentage: num(holder.percentage),
+    valueUsd: num(holder.value),
+  }))
+}
+
+/** Recent trades for a pool on the Token Detail page. */
+export async function getPoolTrades(apiUrl: string, pool: string): Promise<PoolTrade[]> {
+  const raw = await onchain<{ data?: { attributes: Record<string, any> }[] }>(
+    `/networks/${SOLANA}/pools/${pool}/trades`,
+    apiUrl,
+  )
+  return (raw.data ?? []).slice(0, 10).map(({ attributes: t }) => ({
+    at: String(t.block_timestamp ?? ''),
+    kind: t.kind === 'sell' ? 'sell' : 'buy',
+    valueUsd: num(t.volume_in_usd),
+    wallet: String(t.tx_from_address ?? ''),
+  }))
+}
+
+export interface OhlcvCandle {
+  /** Unix timestamp in milliseconds. */
+  at: number
+  open: number
+  high: number
+  low: number
+  close: number
+  volume: number
+}
+
+export type ChartTimeframe = '15m' | '1H' | '4H' | '1D' | '1W' | '1M'
+
+const TIMEFRAME_QUERY: Record<ChartTimeframe, { path: 'minute' | 'hour' | 'day'; aggregate: number; limit: number }> = {
+  '15m': { aggregate: 1, limit: 30, path: 'minute' },
+  '1H': { aggregate: 1, limit: 60, path: 'minute' },
+  '4H': { aggregate: 5, limit: 48, path: 'minute' },
+  '1D': { aggregate: 15, limit: 96, path: 'minute' },
+  '1W': { aggregate: 4, limit: 42, path: 'hour' },
+  '1M': { aggregate: 12, limit: 60, path: 'hour' },
+}
+
+/** OHLCV candles for a pool (oldest to newest) supporting interactive line and candlestick charts. */
+export async function getPoolCandles(
+  apiUrl: string,
+  pool: string,
+  timeframe: ChartTimeframe = '1H',
+): Promise<OhlcvCandle[]> {
+  const { aggregate, limit, path } = TIMEFRAME_QUERY[timeframe]
+  const raw = await onchain<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(
+    `/networks/${SOLANA}/pools/${pool}/ohlcv/${path}?aggregate=${aggregate}&limit=${limit}`,
+    apiUrl,
+  )
+  const list = raw.data?.attributes?.ohlcv_list ?? []
+  return list
+    .map((c) => ({
+      at: Number(c[0]) * 1000,
+      close: Number(c[4]),
+      high: Number(c[2]),
+      low: Number(c[3]),
+      open: Number(c[1]),
+      volume: Number(c[5]) || 0,
+    }))
+    .filter((c) => Number.isFinite(c.at) && Number.isFinite(c.close) && c.close > 0)
+    .reverse()
+}
+
+/** Hydrates visual token cards for a list of mints via one batched market call (fallback if an older backend omits `cards`). */
+export async function getTokenCardsForMints(apiUrl: string, mints: string[]) {
+  const unique = [...new Set(mints)].slice(0, 5)
+  if (!unique.length) return []
+  const raw = await onchain<{
+    data?: { attributes: Record<string, any>; relationships?: Record<string, any> }[]
+    included?: { id: string; attributes: Record<string, any>; relationships?: Record<string, any> }[]
+  }>(`/networks/${SOLANA}/tokens/multi/${unique.join(',')}?include=top_pools`, apiUrl)
+  const pools = new Map((raw.included ?? []).map((pool) => [pool.id, pool]))
+  return (raw.data ?? []).map((token) => {
+    const a = token.attributes ?? {}
+    const pool = pools.get(token.relationships?.top_pools?.data?.[0]?.id)
+    const p = pool?.attributes ?? {}
+    const created = Date.parse(p.pool_created_at ?? '')
+    return {
+      ...(Number.isFinite(created) ? { ageMinutes: Math.max(0, Math.round((Date.now() - created) / 60_000)) } : {}),
+      ...(p.transactions?.h1?.buys != null ? { buys1h: num(p.transactions.h1.buys) } : {}),
+      ...(p.price_change_percentage?.h1 != null ? { change1hPct: num(p.price_change_percentage.h1) } : {}),
+      ...(p.price_change_percentage?.h24 != null ? { change24hPct: num(p.price_change_percentage.h24) } : {}),
+      ...(pool?.relationships?.dex?.data?.id ? { dex: String(pool.relationships.dex.data.id) } : {}),
+      ...(a.fdv_usd != null ? { fdvUsd: num(a.fdv_usd) } : {}),
+      ...(typeof a.image_url === 'string' && a.image_url.startsWith('https://') ? { image: a.image_url } : {}),
+      ...(a.total_reserve_in_usd != null ? { liquidityUsd: num(a.total_reserve_in_usd) } : {}),
+      mint: String(a.address ?? ''),
+      name: String(a.name ?? a.symbol ?? 'Token').slice(0, 48),
+      ...(typeof p.address === 'string' ? { pool: p.address } : {}),
+      ...(a.price_usd != null ? { priceUsd: num(a.price_usd) } : {}),
+      ...(p.transactions?.h1?.sells != null ? { sells1h: num(p.transactions.h1.sells) } : {}),
+      symbol: String(a.symbol ?? 'TOKEN').slice(0, 16),
+      ...(p.volume_usd?.h1 != null ? { volume1hUsd: num(p.volume_usd.h1) } : {}),
+      ...(a.volume_usd?.h24 != null ? { volume24hUsd: num(a.volume_usd.h24) } : {}),
+    }
+  })
 }

@@ -1,0 +1,102 @@
+[
+  {
+    "id": "research",
+    "summary": "Compares Solana tokens by price, volume and liquidity.",
+    "design": {
+      "name": "Token Researcher",
+      "label": "Token prices, volume and liquidity",
+      "avatar": {
+        "color": "#F47718",
+        "shape": "squircle"
+      },
+      "persona": "analytical",
+      "role": "Compare Solana tokens using live prices, 24-hour volume and liquidity. Explain what stands out, flag missing data and ask for the mint when a name is ambiguous.",
+      "skills": ["research", "launches"],
+      "starters": [
+        "Give me a quick overview of JUP",
+        "Compare BONK and WIF by volume and liquidity",
+        "Which trending tokens have the deepest liquidity?"
+      ]
+    }
+  },
+  {
+    "id": "scout",
+    "summary": "Finds new pools that match your volume and liquidity goals.",
+    "design": {
+      "name": "Launch Scout",
+      "label": "New Solana pools and launch alerts",
+      "avatar": {
+        "color": "#9235DE",
+        "shape": "circle"
+      },
+      "persona": "analytical",
+      "role": "Find new Solana pools that meet my filters. Show age, liquidity and trading volume. Say when nothing qualifies and offer a launch alert if I want to keep watching.",
+      "skills": ["launches", "research"],
+      "starters": [
+        "Find pools under an hour old with $25K in liquidity",
+        "Which new pools have the most trading volume?",
+        "Help me set up a new pool alert"
+      ]
+    }
+  },
+  {
+    "id": "wallet",
+    "summary": "Traces swaps and transfers for any public Solana wallet.",
+    "design": {
+      "name": "Wallet Detective",
+      "label": "Wallet activity and transfer alerts",
+      "avatar": {
+        "color": "#00AE99",
+        "shape": "hexagon"
+      },
+      "persona": "analytical",
+      "role": "Trace a public Solana wallet’s holdings, swaps and transfers. Separate purchases from incoming transfers. Ask for a public address if needed and never assume who owns it.",
+      "skills": ["wallets", "research", "traders"],
+      "starters": [
+        "What are top traders holding right now?",
+        "Help me check a wallet’s recent swaps",
+        "How can I track large SOL transfers?"
+      ]
+    }
+  },
+  {
+    "id": "risk",
+    "summary": "Flags thin liquidity, concentrated holdings and mint risks.",
+    "design": {
+      "name": "Risk Analyst",
+      "label": "Token permissions and holder risks",
+      "avatar": {
+        "color": "#2157ED",
+        "shape": "diamond"
+      },
+      "persona": "analytical",
+      "role": "Check mint and freeze permissions, holder concentration and liquidity. Explain each risk in plain language. Mark unknowns clearly and never guarantee a token is safe.",
+      "skills": ["research", "wallets"],
+      "starters": [
+        "Check BONK for red flags",
+        "How concentrated are JUP’s top holders?",
+        "Can anyone mint more WIF or freeze accounts?"
+      ]
+    }
+  },
+  {
+    "id": "brief",
+    "summary": "Summarizes Solana trends and what top traders are doing.",
+    "design": {
+      "name": "Market Reporter",
+      "label": "Daily Solana market briefs",
+      "avatar": {
+        "color": "#EA2065",
+        "shape": "triangle"
+      },
+      "persona": "analytical",
+      "role": "Write a short Solana market brief covering trending pools, volume and top traders’ positions. Distinguish observed activity from opinions. Offer a scheduled briefing when requested.",
+      "skills": ["traders", "launches", "research"],
+      "starters": [
+        "Give me today’s Solana market brief",
+        "Are top traders leaning long or short on SOL?",
+        "Send me a daily Solana briefing at 9 AM"
+      ]
+    }
+  }
+]

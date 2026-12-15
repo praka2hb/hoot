@@ -55,6 +55,8 @@ function migrate(bot: Bot, index: number): Bot {
 }
 
 export const $bots = atom<Bot[]>(load<Bot[]>(BOTS_KEY, []).map(migrate))
+export const $firstAgentSeen = atom(load('firstAgentSeen', false) || $bots.get().length > 0)
+$firstAgentSeen.listen((seen) => save('firstAgentSeen', seen))
 export const $reports = atom<Report[]>(load<Report[]>(REPORTS_KEY, []))
 /** User overrides only. Empty means "use the default". */
 export const $settings = atom<{ rpcUrl: string }>({
@@ -73,7 +75,10 @@ export const $unreadByBot = computed($reports, (reports) => {
   return counts
 })
 
-$bots.listen((bots) => save(BOTS_KEY, bots))
+$bots.listen((bots) => {
+  save(BOTS_KEY, bots)
+  if (bots.length) $firstAgentSeen.set(true)
+})
 $reports.listen((reports) => save(REPORTS_KEY, reports))
 $settings.listen((settings) => save(SETTINGS_KEY, settings))
 
@@ -170,10 +175,12 @@ export function addMessage(
   botId: string,
   body: string,
   from: 'user' | 'bot',
-  extra: Pick<Partial<Report>, 'actions' | 'facts' | 'context' | 'thoughtMs'> = {},
+  extra: Pick<Partial<Report>, 'actions' | 'cards' | 'handoffs' | 'facts' | 'context' | 'thoughtMs'> = {},
 ) {
   const message: Report = {
     actions: extra.actions ?? [],
+    ...(extra.cards?.length ? { cards: extra.cards } : {}),
+    ...(extra.handoffs?.length ? { handoffs: extra.handoffs } : {}),
     ...(extra.context ? { context: extra.context } : {}),
     ...(extra.thoughtMs ? { thoughtMs: extra.thoughtMs } : {}),
     at: Date.now(),

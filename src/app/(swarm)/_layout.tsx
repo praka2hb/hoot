@@ -14,7 +14,8 @@ export default function SwarmLayout() {
       <Stack.Screen name="order" options={{ presentation: 'modal', title: 'Order' }} />
       <Stack.Screen name="orders" options={{ title: 'Your orders' }} />
       <Stack.Screen name="import/[code]" options={{ presentation: 'modal', title: 'Add a shared bot' }} />
-      <Stack.Screen name="bot/[id]" options={{ title: '' }} />
+      <Stack.Screen name="bot/[id]" options={{ headerShown: false, title: '' }} />
+      <Stack.Screen name="token/[mint]" options={{ headerShown: false, title: '' }} />
       <Stack.Screen name="profile/[id]" options={{ title: 'Profile' }} />
     </Stack>
   )

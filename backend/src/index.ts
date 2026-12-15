@@ -4,7 +4,7 @@ import { PUSH_TOKEN, sendPush } from "./push.ts";
 import { handleDeviceRoute, registerDevice, runDueRoutines } from "./routines.ts";
 import { getSharedBot, shareBot } from "./share.ts";
 import { interpret } from "./interpret.ts";
-import { isTriggerPath, proxyTrigger } from "./trigger-proxy.ts";
+import { isSwapPath, isTriggerPath, proxySwap, proxyTrigger } from "./trigger-proxy.ts";
 import { mode, rpcUrl, secrets, upstreamFor, USER_AGENT } from "./upstream.ts";
 
 // Hoot backend: the only place the CoinGecko API key lives.
@@ -50,6 +50,7 @@ const ONCHAIN_ROUTES: Route[] = [
 	{ pattern: new RegExp(`^/networks/solana/tokens/multi/${ADDR_LIST}$`), ttl: 30 },
 	{ pattern: new RegExp(`^/networks/solana/pools/${ADDR}$`), ttl: 30 },
 	{ pattern: new RegExp(`^/networks/solana/pools/${ADDR}/trades$`), ttl: 20 },
+	{ pattern: new RegExp(`^/networks/solana/pools/${ADDR}/ohlcv/(minute|hour|day)$`), ttl: 60 },
 	{ pattern: new RegExp(`^/simple/networks/solana/token_price/${ADDR_LIST}$`), ttl: 20 },
 ];
 
@@ -65,8 +66,11 @@ const CORE_ROUTES: Route[] = [
 const RPC_METHODS: Record<string, number> = {
 	getAccountInfo: 10,
 	getBalance: 10,
+	getLatestBlockhash: 2,
 	getSignaturesForAddress: 5,
+	getSlot: 2,
 	getTokenAccountsByOwner: 10,
+	getTokenSupply: 300,
 	getTransaction: 86_400,
 };
 
@@ -375,6 +379,11 @@ export default {
 		}
 		if (isTriggerPath(url.pathname)) {
 			const response = await proxyTrigger(request, url);
+			for (const [key, value] of Object.entries(CORS)) response.headers.set(key, value);
+			return response;
+		}
+		if (isSwapPath(url.pathname)) {
+			const response = await proxySwap(request, url);
 			for (const [key, value] of Object.entries(CORS)) response.headers.set(key, value);
 			return response;
 		}

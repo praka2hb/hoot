@@ -286,9 +286,632 @@ export function parseBotAction(raw: unknown): BotAction | null {
   return null
 }
 
+export interface TokenCardItem {
+  mint: string
+  symbol: string
+  name: string
+  image?: string
+  pool?: string
+  dex?: string
+  ageMinutes?: number
+  priceUsd?: number
+  change1hPct?: number
+  change24hPct?: number
+  liquidityUsd?: number
+  volume1hUsd?: number
+  volume24hUsd?: number
+  fdvUsd?: number
+  buys1h?: number
+  sells1h?: number
+  verified?: boolean
+  mintAuthorityDisabled?: boolean
+  freezeAuthorityDisabled?: boolean
+  topHoldersPct?: number
+}
+
+export interface TokenAuditCard {
+  type: 'audit'
+  mint: string
+  symbol: string
+  name: string
+  image?: string
+  pool?: string
+  priceUsd?: number
+  liquidityUsd?: number
+  fdvUsd?: number
+  marketCapUsd?: number
+  volume24hUsd?: number
+  holders?: number
+  top10Pct?: number
+  devHoldingPct?: number
+  mintAuth: string
+  freezeAuth: string
+  honeypot: string
+  trustScore?: number
+  verified: boolean
+  riskScore: number
+  riskLevel: 'low' | 'medium' | 'high'
+  topHolders?: { address: string; label?: string; percentage: number; valueUsd?: number }[]
+}
+
+export interface WalletCard {
+  type: 'wallet'
+  wallet: string
+  totalUsd: number
+  solAmount?: number
+  solUsd?: number
+  holdings: { mint: string; symbol: string; amount: number; valueUsd?: number }[]
+}
+
+export interface ActivityCard {
+  type: 'activity'
+  wallet: string
+  items: { at?: string; type?: string; protocol?: string; description: string; failed?: boolean; signature: string }[]
+}
+
+export interface QuoteCard {
+  type: 'quote'
+  inputMint: string
+  inputSymbol: string
+  inputAmount: number
+  outputMint: string
+  outputSymbol: string
+  outputAmount: number
+  priceImpactPct?: number
+  route: string[]
+}
+
+export interface TradersCard {
+  type: 'traders'
+  title: string
+  items: {
+    name: string
+    winRatePct?: number
+    avgReturnPct?: number
+    sharpe?: number
+    positions?: number
+    confidence?: string | null
+    bias?: string
+    openPositions?: { asset: string; direction?: string; returnPct?: number }[]
+  }[]
+}
+
+export interface StocksCard {
+  type: 'stocks'
+  items: { symbol: string; name: string; priceUsd?: number; change24hPct?: number; volume24hUsd?: number }[]
+}
+
+export interface HoldersCard {
+  type: 'holders'
+  mint: string
+  top5Pct: number
+  top10Pct: number
+  items: { address: string; label?: string; percentage: number; valueUsd?: number }[]
+}
+
+export interface TradesCard {
+  type: 'trades'
+  pool: string
+  buyCount: number
+  sellCount: number
+  buyVolumeUsd: number
+  sellVolumeUsd: number
+  items: { at?: string; kind: 'buy' | 'sell'; valueUsd?: number; wallet?: string }[]
+}
+
+export interface TraderProfileCard {
+  type: 'trader_profile'
+  name: string
+  audience?: number
+  bias?: string
+  profileUrl?: string
+  windows: {
+    window: '1D' | '7D' | '30D'
+    winRatePct?: number
+    avgReturnPct?: number
+    sharpe?: number
+    positions?: number
+    confidence?: string | null
+  }[]
+  openPositions: {
+    asset: string
+    direction?: string
+    entry?: number
+    currentPrice?: number
+    returnPct?: number
+    since?: string
+  }[]
+}
+
+export interface CallsCard {
+  type: 'calls'
+  title: string
+  items: {
+    trader: string
+    at?: string
+    post: string
+    url?: string
+    calls: { asset: string; direction?: string; price?: number; type?: string }[]
+  }[]
+}
+
+export interface PositioningCard {
+  type: 'positioning'
+  asset: string
+  symbol: string
+  longPct?: number
+  shortPct?: number
+  longCount?: number
+  shortCount?: number
+  bias?: string
+  topLong: string[]
+  topShort: string[]
+}
+
+export interface ThesesCard {
+  type: 'theses'
+  asset: string
+  items: { side: 'long' | 'short' | 'neutral'; title: string; statement: string; backers?: number }[]
+}
+
+export interface SignalsCard {
+  type: 'signals'
+  view: 'trending' | 'smart_money' | 'crowd_fade' | 'early_opportunities'
+  title: string
+  items: {
+    asset: string
+    symbol: string
+    direction?: string
+    metrics: { label: string; value: string }[]
+  }[]
+}
+
+export type BotCard =
+  | { type: 'tokens'; title: string; items: TokenCardItem[] }
+  | TokenAuditCard
+  | HoldersCard
+  | TradesCard
+  | WalletCard
+  | ActivityCard
+  | QuoteCard
+  | TradersCard
+  | TraderProfileCard
+  | CallsCard
+  | PositioningCard
+  | ThesesCard
+  | SignalsCard
+  | StocksCard
+
+function optNum(value: unknown) {
+  const n = Number(value)
+  return Number.isFinite(n) ? n : undefined
+}
+
+function optImg(value: unknown) {
+  return typeof value === 'string' && value.startsWith('https://') ? value.slice(0, 300) : undefined
+}
+
+function parseTokenItem(raw: unknown): TokenCardItem | null {
+  const item = raw as Record<string, unknown> | null
+  if (!item || typeof item !== 'object') return null
+  const mint = typeof item.mint === 'string' && ADDRESS.test(item.mint) ? item.mint : null
+  if (!mint) return null
+  const symbol = typeof item.symbol === 'string' && item.symbol.trim() ? item.symbol.trim().slice(0, 16) : 'TOKEN'
+  const name = typeof item.name === 'string' && item.name.trim() ? item.name.trim().slice(0, 48) : symbol
+  return {
+    mint,
+    name,
+    symbol,
+    ...(optImg(item.image) ? { image: optImg(item.image) } : {}),
+    ...(typeof item.pool === 'string' && ADDRESS.test(item.pool) ? { pool: item.pool } : {}),
+    ...(typeof item.dex === 'string' ? { dex: item.dex.slice(0, 24) } : {}),
+    ...(optNum(item.ageMinutes) !== undefined ? { ageMinutes: optNum(item.ageMinutes) } : {}),
+    ...(optNum(item.priceUsd) !== undefined ? { priceUsd: optNum(item.priceUsd) } : {}),
+    ...(optNum(item.change1hPct) !== undefined ? { change1hPct: optNum(item.change1hPct) } : {}),
+    ...(optNum(item.change24hPct) !== undefined ? { change24hPct: optNum(item.change24hPct) } : {}),
+    ...(optNum(item.liquidityUsd) !== undefined ? { liquidityUsd: optNum(item.liquidityUsd) } : {}),
+    ...(optNum(item.volume1hUsd) !== undefined ? { volume1hUsd: optNum(item.volume1hUsd) } : {}),
+    ...(optNum(item.volume24hUsd) !== undefined ? { volume24hUsd: optNum(item.volume24hUsd) } : {}),
+    ...(optNum(item.fdvUsd) !== undefined ? { fdvUsd: optNum(item.fdvUsd) } : {}),
+    ...(optNum(item.buys1h) !== undefined ? { buys1h: optNum(item.buys1h) } : {}),
+    ...(optNum(item.sells1h) !== undefined ? { sells1h: optNum(item.sells1h) } : {}),
+    ...(typeof item.verified === 'boolean' ? { verified: item.verified } : {}),
+    ...(typeof item.mintAuthorityDisabled === 'boolean' ? { mintAuthorityDisabled: item.mintAuthorityDisabled } : {}),
+    ...(typeof item.freezeAuthorityDisabled === 'boolean'
+      ? { freezeAuthorityDisabled: item.freezeAuthorityDisabled }
+      : {}),
+    ...(optNum(item.topHoldersPct) !== undefined ? { topHoldersPct: optNum(item.topHoldersPct) } : {}),
+  }
+}
+
+export function parseBotCards(raw: unknown): BotCard[] {
+  if (!Array.isArray(raw)) return []
+  const cards: BotCard[] = []
+  for (const entry of raw.slice(0, 4)) {
+    const card = entry as Record<string, unknown> | null
+    if (!card || typeof card !== 'object') continue
+    if (card.type === 'tokens' && Array.isArray(card.items)) {
+      const items = card.items.map(parseTokenItem).filter((item): item is TokenCardItem => Boolean(item))
+      if (items.length) {
+        cards.push({
+          items,
+          title: typeof card.title === 'string' && card.title.trim() ? card.title.trim().slice(0, 48) : 'Tokens',
+          type: 'tokens',
+        })
+      }
+    } else if (card.type === 'audit' && typeof card.mint === 'string' && ADDRESS.test(card.mint)) {
+      const riskScore = Math.min(100, Math.max(0, Math.round(Number(card.riskScore) || 0)))
+      const riskLevel =
+        card.riskLevel === 'high' || card.riskLevel === 'medium' || card.riskLevel === 'low'
+          ? card.riskLevel
+          : riskScore >= 60
+            ? 'high'
+            : riskScore >= 30
+              ? 'medium'
+              : 'low'
+      const topHolders = Array.isArray(card.topHolders)
+        ? card.topHolders
+            .map((h: any) =>
+              h && typeof h.address === 'string' && Number.isFinite(Number(h.percentage))
+                ? {
+                    address: h.address.slice(0, 44),
+                    ...(typeof h.label === 'string' && h.label ? { label: h.label.slice(0, 32) } : {}),
+                    percentage: Number(h.percentage),
+                    ...(optNum(h.valueUsd) !== undefined ? { valueUsd: optNum(h.valueUsd) } : {}),
+                  }
+                : null,
+            )
+            .filter((item): item is NonNullable<typeof item> => Boolean(item))
+            .slice(0, 5)
+        : undefined
+      cards.push({
+        ...(optNum(card.devHoldingPct) !== undefined ? { devHoldingPct: optNum(card.devHoldingPct) } : {}),
+        ...(optNum(card.fdvUsd) !== undefined ? { fdvUsd: optNum(card.fdvUsd) } : {}),
+        freezeAuth: typeof card.freezeAuth === 'string' ? card.freezeAuth : 'unknown',
+        ...(optNum(card.holders) !== undefined ? { holders: optNum(card.holders) } : {}),
+        honeypot: typeof card.honeypot === 'string' ? card.honeypot : 'unknown',
+        ...(optImg(card.image) ? { image: optImg(card.image) } : {}),
+        ...(optNum(card.liquidityUsd) !== undefined ? { liquidityUsd: optNum(card.liquidityUsd) } : {}),
+        ...(optNum(card.marketCapUsd) !== undefined ? { marketCapUsd: optNum(card.marketCapUsd) } : {}),
+        mint: card.mint,
+        mintAuth: typeof card.mintAuth === 'string' ? card.mintAuth : 'unknown',
+        name: typeof card.name === 'string' && card.name.trim() ? card.name.trim().slice(0, 48) : 'Token',
+        ...(typeof card.pool === 'string' && ADDRESS.test(card.pool) ? { pool: card.pool } : {}),
+        ...(optNum(card.priceUsd) !== undefined ? { priceUsd: optNum(card.priceUsd) } : {}),
+        riskLevel,
+        riskScore,
+        symbol: typeof card.symbol === 'string' && card.symbol.trim() ? card.symbol.trim().slice(0, 16) : 'TOKEN',
+        ...(optNum(card.top10Pct) !== undefined ? { top10Pct: optNum(card.top10Pct) } : {}),
+        ...(topHolders?.length ? { topHolders } : {}),
+        ...(optNum(card.trustScore) !== undefined ? { trustScore: optNum(card.trustScore) } : {}),
+        type: 'audit',
+        verified: Boolean(card.verified),
+        ...(optNum(card.volume24hUsd) !== undefined ? { volume24hUsd: optNum(card.volume24hUsd) } : {}),
+      })
+    } else if (card.type === 'wallet' && typeof card.wallet === 'string' && Array.isArray(card.holdings)) {
+      const holdings = card.holdings
+        .map((h: any) =>
+          h && typeof h.mint === 'string' && ADDRESS.test(h.mint) && typeof h.symbol === 'string'
+            ? {
+                amount: Number(h.amount) || 0,
+                mint: h.mint,
+                symbol: h.symbol.slice(0, 14),
+                ...(optNum(h.valueUsd) !== undefined ? { valueUsd: optNum(h.valueUsd) } : {}),
+              }
+            : null,
+        )
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        .slice(0, 7)
+      cards.push({
+        holdings,
+        ...(optNum(card.solAmount) !== undefined ? { solAmount: optNum(card.solAmount) } : {}),
+        ...(optNum(card.solUsd) !== undefined ? { solUsd: optNum(card.solUsd) } : {}),
+        totalUsd: Number(card.totalUsd) || 0,
+        type: 'wallet',
+        wallet: card.wallet.slice(0, 44),
+      })
+    } else if (card.type === 'activity' && typeof card.wallet === 'string' && Array.isArray(card.items)) {
+      const items = card.items
+        .map((ev: any) =>
+          ev && typeof ev.description === 'string' && typeof ev.signature === 'string'
+            ? {
+                ...(typeof ev.at === 'string' ? { at: ev.at } : {}),
+                description: ev.description.slice(0, 180),
+                failed: Boolean(ev.failed),
+                ...(typeof ev.protocol === 'string' ? { protocol: ev.protocol.slice(0, 20) } : {}),
+                signature: ev.signature.slice(0, 96),
+                ...(typeof ev.type === 'string' ? { type: ev.type.slice(0, 20) } : {}),
+              }
+            : null,
+        )
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        .slice(0, 6)
+      if (items.length) cards.push({ items, type: 'activity', wallet: card.wallet.slice(0, 44) })
+    } else if (
+      card.type === 'quote' &&
+      typeof card.inputMint === 'string' &&
+      typeof card.outputMint === 'string' &&
+      optNum(card.inputAmount) !== undefined &&
+      optNum(card.outputAmount) !== undefined
+    ) {
+      cards.push({
+        inputAmount: optNum(card.inputAmount)!,
+        inputMint: card.inputMint.slice(0, 44),
+        inputSymbol: typeof card.inputSymbol === 'string' ? card.inputSymbol.slice(0, 16) : 'IN',
+        outputAmount: optNum(card.outputAmount)!,
+        outputMint: card.outputMint.slice(0, 44),
+        outputSymbol: typeof card.outputSymbol === 'string' ? card.outputSymbol.slice(0, 16) : 'OUT',
+        ...(optNum(card.priceImpactPct) !== undefined ? { priceImpactPct: optNum(card.priceImpactPct) } : {}),
+        route: Array.isArray(card.route)
+          ? card.route.filter((r): r is string => typeof r === 'string').slice(0, 4)
+          : [],
+        type: 'quote',
+      })
+    } else if (card.type === 'traders' && Array.isArray(card.items)) {
+      const items = card.items
+        .map((t: any) =>
+          t && typeof t.name === 'string'
+            ? {
+                ...(optNum(t.avgReturnPct) !== undefined ? { avgReturnPct: optNum(t.avgReturnPct) } : {}),
+                ...(typeof t.bias === 'string' ? { bias: t.bias.slice(0, 16) } : {}),
+                confidence: typeof t.confidence === 'string' ? t.confidence : null,
+                name: t.name.slice(0, 32),
+                ...(Array.isArray(t.openPositions)
+                  ? {
+                      openPositions: t.openPositions
+                        .map((pos: any) =>
+                          pos && typeof pos.asset === 'string'
+                            ? {
+                                asset: pos.asset.slice(0, 16),
+                                ...(typeof pos.direction === 'string' ? { direction: pos.direction.slice(0, 10) } : {}),
+                                ...(optNum(pos.returnPct) !== undefined ? { returnPct: optNum(pos.returnPct) } : {}),
+                              }
+                            : null,
+                        )
+                        .filter((p: unknown): p is { asset: string; direction?: string; returnPct?: number } => Boolean(p))
+                        .slice(0, 3),
+                    }
+                  : {}),
+                ...(optNum(t.positions) !== undefined ? { positions: optNum(t.positions) } : {}),
+                ...(optNum(t.sharpe) !== undefined ? { sharpe: optNum(t.sharpe) } : {}),
+                ...(optNum(t.winRatePct) !== undefined ? { winRatePct: optNum(t.winRatePct) } : {}),
+              }
+            : null,
+        )
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        .slice(0, 5)
+      if (items.length) {
+        cards.push({
+          items,
+          title: typeof card.title === 'string' ? card.title.slice(0, 40) : 'Top Traders',
+          type: 'traders',
+        })
+      }
+    } else if (card.type === 'stocks' && Array.isArray(card.items)) {
+      const items = card.items
+        .map((s: any) =>
+          s && typeof s.symbol === 'string'
+            ? {
+                ...(optNum(s.change24hPct) !== undefined ? { change24hPct: optNum(s.change24hPct) } : {}),
+                name: typeof s.name === 'string' ? s.name.slice(0, 40) : s.symbol,
+                ...(optNum(s.priceUsd) !== undefined ? { priceUsd: optNum(s.priceUsd) } : {}),
+                symbol: s.symbol.slice(0, 12),
+                ...(optNum(s.volume24hUsd) !== undefined ? { volume24hUsd: optNum(s.volume24hUsd) } : {}),
+              }
+            : null,
+        )
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        .slice(0, 6)
+      if (items.length) cards.push({ items, type: 'stocks' })
+    } else if (card.type === 'holders' && typeof card.mint === 'string' && Array.isArray(card.items)) {
+      const items = card.items
+        .map((h: any) =>
+          h && typeof h.address === 'string' && optNum(h.percentage) !== undefined
+            ? {
+                address: h.address.slice(0, 44),
+                ...(typeof h.label === 'string' ? { label: h.label.slice(0, 32) } : {}),
+                percentage: optNum(h.percentage)!,
+                ...(optNum(h.valueUsd) !== undefined ? { valueUsd: optNum(h.valueUsd) } : {}),
+              }
+            : null,
+        )
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        .slice(0, 8)
+      if (items.length) {
+        cards.push({
+          items,
+          mint: card.mint.slice(0, 44),
+          top10Pct: optNum(card.top10Pct) ?? 0,
+          top5Pct: optNum(card.top5Pct) ?? 0,
+          type: 'holders',
+        })
+      }
+    } else if (card.type === 'trades' && typeof card.pool === 'string' && Array.isArray(card.items)) {
+      const items = card.items
+        .map((t: any) =>
+          t && (t.kind === 'buy' || t.kind === 'sell')
+            ? {
+                ...(typeof t.at === 'string' ? { at: t.at.slice(0, 32) } : {}),
+                kind: t.kind as 'buy' | 'sell',
+                ...(optNum(t.valueUsd) !== undefined ? { valueUsd: optNum(t.valueUsd) } : {}),
+                ...(typeof t.wallet === 'string' ? { wallet: t.wallet.slice(0, 44) } : {}),
+              }
+            : null,
+        )
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        .slice(0, 8)
+      if (items.length) {
+        cards.push({
+          buyCount: optNum(card.buyCount) ?? 0,
+          buyVolumeUsd: optNum(card.buyVolumeUsd) ?? 0,
+          items,
+          pool: card.pool.slice(0, 44),
+          sellCount: optNum(card.sellCount) ?? 0,
+          sellVolumeUsd: optNum(card.sellVolumeUsd) ?? 0,
+          type: 'trades',
+        })
+      }
+    } else if (card.type === 'trader_profile' && typeof card.name === 'string') {
+      const windows = (Array.isArray(card.windows) ? card.windows : [])
+        .map((w: any) =>
+          w && (w.window === '1D' || w.window === '7D' || w.window === '30D')
+            ? {
+                ...(optNum(w.avgReturnPct) !== undefined ? { avgReturnPct: optNum(w.avgReturnPct) } : {}),
+                confidence: typeof w.confidence === 'string' ? w.confidence : null,
+                ...(optNum(w.positions) !== undefined ? { positions: optNum(w.positions) } : {}),
+                ...(optNum(w.sharpe) !== undefined ? { sharpe: optNum(w.sharpe) } : {}),
+                window: w.window as '1D' | '7D' | '30D',
+                ...(optNum(w.winRatePct) !== undefined ? { winRatePct: optNum(w.winRatePct) } : {}),
+              }
+            : null,
+        )
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+      const openPositions = (Array.isArray(card.openPositions) ? card.openPositions : [])
+        .map((p: any) =>
+          p && typeof p.asset === 'string'
+            ? {
+                asset: p.asset.slice(0, 16),
+                ...(optNum(p.currentPrice) !== undefined ? { currentPrice: optNum(p.currentPrice) } : {}),
+                ...(typeof p.direction === 'string' ? { direction: p.direction.slice(0, 10) } : {}),
+                ...(optNum(p.entry) !== undefined ? { entry: optNum(p.entry) } : {}),
+                ...(optNum(p.returnPct) !== undefined ? { returnPct: optNum(p.returnPct) } : {}),
+                ...(typeof p.since === 'string' ? { since: p.since.slice(0, 32) } : {}),
+              }
+            : null,
+        )
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        .slice(0, 6)
+      cards.push({
+        ...(optNum(card.audience) !== undefined ? { audience: optNum(card.audience) } : {}),
+        ...(typeof card.bias === 'string' ? { bias: card.bias.slice(0, 24) } : {}),
+        name: card.name.slice(0, 36),
+        openPositions,
+        ...(typeof card.profileUrl === 'string' && card.profileUrl.startsWith('https://')
+          ? { profileUrl: card.profileUrl.slice(0, 200) }
+          : {}),
+        type: 'trader_profile',
+        windows,
+      })
+    } else if (card.type === 'calls' && Array.isArray(card.items)) {
+      const items = card.items
+        .map((c: any) =>
+          c && typeof c.trader === 'string'
+            ? {
+                ...(typeof c.at === 'string' ? { at: c.at.slice(0, 32) } : {}),
+                calls: (Array.isArray(c.calls) ? c.calls : [])
+                  .map((item: any) =>
+                    item && typeof item.asset === 'string'
+                      ? {
+                          asset: item.asset.slice(0, 16),
+                          ...(typeof item.direction === 'string' ? { direction: item.direction.slice(0, 12) } : {}),
+                          ...(optNum(item.price) !== undefined ? { price: optNum(item.price) } : {}),
+                          ...(typeof item.type === 'string' ? { type: item.type.slice(0, 12) } : {}),
+                        }
+                      : null,
+                  )
+                  .filter((item: unknown): item is { asset: string; direction?: string; price?: number; type?: string } => Boolean(item))
+                  .slice(0, 3),
+                post: typeof c.post === 'string' ? c.post.slice(0, 180) : '',
+                trader: c.trader.slice(0, 32),
+                ...(typeof c.url === 'string' && c.url.startsWith('https://') ? { url: c.url.slice(0, 200) } : {}),
+              }
+            : null,
+        )
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        .slice(0, 5)
+      if (items.length) {
+        cards.push({
+          items,
+          title: typeof card.title === 'string' ? card.title.slice(0, 40) : 'Latest KOL Calls',
+          type: 'calls',
+        })
+      }
+    } else if (card.type === 'positioning' && typeof card.asset === 'string') {
+      cards.push({
+        asset: card.asset.slice(0, 40),
+        ...(typeof card.bias === 'string' ? { bias: card.bias.slice(0, 24) } : {}),
+        ...(optNum(card.longCount) !== undefined ? { longCount: optNum(card.longCount) } : {}),
+        ...(optNum(card.longPct) !== undefined ? { longPct: optNum(card.longPct) } : {}),
+        ...(optNum(card.shortCount) !== undefined ? { shortCount: optNum(card.shortCount) } : {}),
+        ...(optNum(card.shortPct) !== undefined ? { shortPct: optNum(card.shortPct) } : {}),
+        symbol: typeof card.symbol === 'string' ? card.symbol.slice(0, 16) : card.asset.slice(0, 12).toUpperCase(),
+        topLong: (Array.isArray(card.topLong) ? card.topLong : [])
+          .filter((x): x is string => typeof x === 'string')
+          .slice(0, 5),
+        topShort: (Array.isArray(card.topShort) ? card.topShort : [])
+          .filter((x): x is string => typeof x === 'string')
+          .slice(0, 5),
+        type: 'positioning',
+      })
+    } else if (card.type === 'theses' && typeof card.asset === 'string' && Array.isArray(card.items)) {
+      const items = card.items
+        .map((t: any) =>
+          t && typeof t.title === 'string'
+            ? {
+                ...(optNum(t.backers) !== undefined ? { backers: optNum(t.backers) } : {}),
+                side: (t.side === 'long' || t.side === 'short' ? t.side : 'neutral') as 'long' | 'short' | 'neutral',
+                statement: typeof t.statement === 'string' ? t.statement.slice(0, 180) : '',
+                title: t.title.slice(0, 72),
+              }
+            : null,
+        )
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        .slice(0, 6)
+      if (items.length) {
+        cards.push({
+          asset: card.asset.slice(0, 40),
+          items,
+          type: 'theses',
+        })
+      }
+    } else if (card.type === 'signals' && Array.isArray(card.items)) {
+      const view =
+        card.view === 'smart_money' || card.view === 'crowd_fade' || card.view === 'early_opportunities'
+          ? card.view
+          : 'trending'
+      const items = card.items
+        .map((s: any) =>
+          s && typeof s.asset === 'string'
+            ? {
+                asset: s.asset.slice(0, 36),
+                ...(typeof s.direction === 'string' ? { direction: s.direction.slice(0, 20) } : {}),
+                metrics: (Array.isArray(s.metrics) ? s.metrics : [])
+                  .map((m: any) =>
+                    m && typeof m.label === 'string' && typeof m.value === 'string'
+                      ? { label: m.label.slice(0, 20), value: m.value.slice(0, 20) }
+                      : null,
+                  )
+                  .filter((m: unknown): m is { label: string; value: string } => Boolean(m))
+                  .slice(0, 3),
+                symbol: typeof s.symbol === 'string' ? s.symbol.slice(0, 12) : s.asset.slice(0, 10).toUpperCase(),
+              }
+            : null,
+        )
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        .slice(0, 6)
+      if (items.length) {
+        cards.push({
+          items,
+          title: typeof card.title === 'string' ? card.title.slice(0, 44) : 'Market Signals',
+          type: 'signals',
+          view,
+        })
+      }
+    }
+  }
+  return cards
+}
+
 export interface Fact {
   label: string
   value: string
+}
+
+export interface BotHandoff {
+  botId: string
+  name: string
+  question: string
+  answer: string
 }
 
 export interface Report {
@@ -300,6 +923,10 @@ export interface Report {
   body: string
   facts: Fact[]
   actions: BotAction[]
+  /** Structured interactive token/audit cards attached to this message. */
+  cards?: BotCard[]
+  /** Specialist teammates consulted in parallel during this answer. */
+  handoffs?: BotHandoff[]
   read: boolean
   /** Set on messages the user typed. Everything else in a thread came from the bot. */
   from?: 'user'
