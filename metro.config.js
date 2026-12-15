@@ -18,4 +18,15 @@ uniwindConfig.cacheStores = ({ FileStore }) => [
   new FileStore({ root: path.join(__dirname, 'node_modules', '.cache', 'metro') }),
 ]
 
+// Local browser preview only: swap phone-only modules for stand-ins when bundling for web.
+const webShims = {
+  '@solana-mobile/seeker-connect-react-native': path.join(__dirname, 'web-shims', 'seeker-connect.js'),
+  'expo-notifications': path.join(__dirname, 'web-shims', 'expo-notifications.js'),
+}
+const upstreamResolveRequest = uniwindConfig.resolver.resolveRequest
+uniwindConfig.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (platform === 'web' && webShims[moduleName]) return { filePath: webShims[moduleName], type: 'sourceFile' }
+  return (upstreamResolveRequest ?? context.resolveRequest)(context, moduleName, platform)
+}
+
 module.exports = uniwindConfig
